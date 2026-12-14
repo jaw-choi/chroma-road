@@ -4,8 +4,9 @@ import { CANON } from "./music/canon";
 import { TRACKS, type TrackId } from "./music/types";
 import { loadSideMap, type SideMapInfo } from "./world/sideMap";
 import { Character } from "./actors/character";
-import { CAMERA, SCORE_MAP, STEP_DRUM } from "./data/balance";
-import { buildScoreTiles, buildTileMeshes, TilePlatforms, type ScoreTile } from "./world/scoreTiles";
+import { CAMERA, COLOR_RULE, PROGRESSION, SCORE_MAP, STEP_DRUM } from "./data/balance";
+import { buildScoreTiles, buildTileMeshes, TilePlatforms, type ScoreTile, type TileColor, type TileMeshes } from "./world/scoreTiles";
+import { makeColorSchedule } from "./game/colorSchedule";
 import { KICK, SNARE } from "./music/types";
 import blockAtlasUrl from "@pack/Maps/blocks/block_atlas.png?url";
 import { PlatformerBody } from "./actors/platformer";
@@ -17,9 +18,9 @@ import mapJson from "@pack/Maps/evermore_side/map_evermore_side.json";
 import mapVoxelsUrl from "@pack/Maps/evermore_side/map_evermore_side_voxels.bin.gz?url";
 
 // 12/14 프로토타입: 성길 맵 + 위치 캐릭터(←→ 이동, Space/↑ 점프, 복셀 충돌, 추락 시 재시작)를 단일 HTML에서 표시하고,
-// 캐논을 WebAudio로 연주한다. 캐논 악보를 맵 위에 색 타일로 펼치고, 타일을 밟으면 박자 격자에 맞춰 드럼이 울린다.
+// 캐논을 WebAudio로 연주한다. 멜로디 음마다 타일을 하나 깔고(높이 = 음높이, 색 = 확률표), 밟으면 박자 격자에 맞춰 드럼이 울린다.
 // 곡은 플레이어 위치로 진행된다: 멈추면 드럼·베이스 대기 루프, 앞서 가면 마디 경계에서 템포 기어(1.0/1.25/1.5배).
-// (활성 색 규칙은 다음 단계)
+// 마디마다 활성 색(가중치 랜덤) 하나만 밟을 수 있고, 마디 마지막 박에 다음 색이 깜빡여 예고한다.
 const MAP = mapJson as unknown as SideMapInfo;
 const TRACK_LABEL: Record<TrackId, string> = { bass: "베이스", chord: "화음", melody: "멜로디", drums: "드럼" };
 
@@ -58,13 +59,24 @@ let gridStatus = "충돌 격자 불러오는 중";
 const SCORE_START_X = MAP.spawn[0] + SCORE_MAP.startOffset;
 let tiles: ScoreTile[] = [];
 let stepHits = 0;
+let platforms: TilePlatforms | null = null;
+let tileMeshes: TileMeshes | null = null;
+const COLOR_SCHEDULE_BARS = 64;
+const colorSchedule = makeColorSchedule(COLOR_SCHEDULE_BARS, COLOR_RULE.weights, COLOR_RULE.seed);
+const COLOR_LABEL: Record<TileColor, string> = { red: "빨강", yellow: "노랑", blue: "파랑" };
+let activeColor: TileColor | null = null;
+let colorChanges = 0;
 let onGridHits = 0; // 격자에 0.03초 이내로 맞춘 착지 수
 const gridReady = LaneGrid.load(mapVoxelsUrl, MAP.size_xyz, MAP.side.lane_z)
   .then((grid) => {
-    tiles = buildScoreTiles(CANON, grid, SCORE_START_X, MAP.side.goal_x - SCORE_MAP.endMargin);
-    body = new PlatformerBody(MAP.spawn[0], MAP.spawn[1], grid, new TilePlatforms(tiles));
+    tiles = buildScoreTiles(CANON, grid, SCORE_START_X, MAP.side.goal_x - SCORE_MAP.endMargin, colorSchedule, COLOR_RULE.weights);
+    platforms = new TilePlatforms(tiles);
+    body = new PlatformerBody(MAP.spawn[0], MAP.spawn[1], grid, platforms);
     gridStatus = `충돌 격자 ${grid.width}×${grid.height}`;
-    return buildTileMeshes(tiles, blockAtlasUrl).then((g) => scene.add(g));
+    return buildTileMeshes(tiles, blockAtlasUrl).then((m) => {
+      tileMeshes = m;
+      scene.add(m.group);
+    });
   })
   .catch((err) => {
     gridStatus = `충돌 격자 실패: ${err}`;
@@ -128,6 +140,30 @@ addEventListener("keydown", (e) => {
   conductor.setLayer(t, !conductor.isLayerOn(t));
 });
 
+/** 지금 마디의 활성 색을 발판 판정과 타일 불투명도에 반영하고, 마디 끝에는 다음 색을 깜빡여 예고한다. */
+function updateActiveColor(timeSec: number) {
+  if (!conductor || !platforms || !tileMeshes || conductor.songBar < 0) return;
+  const next = colorSchedule[conductor.songBar % COLOR_SCHEDULE_BARS];
+  if (activeColor && next !== activeColor) colorChanges++;
+  activeColor = next;
+  platforms.active = next;
+
+  const upcoming = colorSchedule[conductor.upcomingSongBar % COLOR_SCHEDULE_BARS];
+  const warning = conductor.beatInBar >= PROGRESSION.beatsPerBar - COLOR_RULE.warnBeats && upcoming !== next;
+  const blinkOn = Math.sin(timeSec * Math.PI * 2 * COLOR_RULE.warnBlinkHz) > 0;
+  for (const c of ["red", "yellow", "blue"] as TileColor[]) {
+    const mat = tileMeshes.materials[c];
+    mat.opacity = c === next ? 1 : warning && c === upcoming && blinkOn ? 0.75 : COLOR_RULE.inactiveOpacity;
+    mat.depthWrite = mat.opacity >= 1;
+  }
+}
+
+/** 검증용: 타일이 있는 마디 중 그 마디의 활성 색 타일이 하나도 없는 마디 수(보장 규칙상 0이어야 함) */
+function barsMissingActive() {
+  const bars = new Set(tiles.map((t) => Math.floor(t.beat / PROGRESSION.beatsPerBar)));
+  return [...bars].filter((b) => !tiles.some((t) => Math.floor(t.beat / PROGRESSION.beatsPerBar) === b && t.color === colorSchedule[b % COLOR_SCHEDULE_BARS])).length;
+}
+
 /** 타일 색에 따라 드럼을 울린다: 빨강 = 킥, 노랑 = 스네어, 파랑 = 그 음 높이의 탐(한 옥타브 아래) */
 function playStep(t: ScoreTile) {
   const c = conductor!;
@@ -153,10 +189,12 @@ renderer.setAnimationLoop((now) => {
     for (const n of conductor.drainDue()) fired[n.track]++;
     const beat = Math.max(0, conductor.beat);
     const layers = TRACKS.map((t, i) => `${i + 1} ${TRACK_LABEL[t]} ${conductor!.isLayerOn(t) ? "켜짐" : "꺼짐"}`).join("   ");
-    hud.textContent = `${CANON.title} — ${CANON.composer}  ·  ${CANON.bpm} BPM × ${conductor.gear}\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}${conductor.holding ? " · 대기 루프(앞으로 가면 곡이 진행)" : ""}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 이동 · Space/↑ 점프\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits})`;
+    hud.textContent = `${CANON.title} — ${CANON.composer}  ·  ${CANON.bpm} BPM × ${conductor.gear}\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}${conductor.holding ? " · 대기 루프(앞으로 가면 곡이 진행)" : ""}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 이동 · Space/↑ 점프\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits}) · 활성 색 ${activeColor ? COLOR_LABEL[activeColor] : "-"}`;
   } else {
     hud.textContent = `${mapStatus} · ${gridStatus}`;
   }
+
+  updateActiveColor(now / 1000);
 
   if (player && body) {
     const move = (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
@@ -193,19 +231,23 @@ renderer.setAnimationLoop((now) => {
 // 검증용: ?selftest 로 열면 클릭 없이 시작하고 6초 동안 음량을 재서 상태를 콘솔에 남긴다(헤드리스 크롬 확인용).
 // 시작 시각은 리소스 로딩이 끝난 뒤(begin 안의 await ready)부터 센다.
 if (new URLSearchParams(location.search).has("selftest")) {
-  // 로딩이 끝나면 1.8초 동안 오른쪽으로 달리며 0.5초마다 점프한다(첫 악보 타일 x=10). 그 뒤 멈춰서
+  // 로딩이 끝나면 2.4초 동안 오른쪽으로 달린다. 간단한 자동 플레이: 바닥에 있을 때 0.4~1.8m 앞에 활성 색 타일이
+  // 시작되면 점프한다(보장 규칙상 첫 마디 구간 x=10~17에 첫 마디 색 타일이 있다). 그 뒤 멈춰서
   // 곡이 2마디(8박)에서 대기 루프로 바뀌는지 본다(84 BPM 한 마디 = 2.86초, 결과는 6.5초에 기록).
   ready.then(() => {
     keys.add("ArrowRight");
-    const hop = setInterval(() => {
+    const bot = setInterval(() => {
+      if (!body?.grounded || !activeColor) return;
+      const ahead = tiles.find((t) => t.color === activeColor && t.x0 - body!.x >= 0.4 && t.x0 - body!.x <= 1.8);
+      if (!ahead) return;
       jumpQueued = true;
       keys.add(" ");
-      setTimeout(() => keys.delete(" "), 250);
-    }, 500);
+      setTimeout(() => keys.delete(" "), 300);
+    }, 16);
     setTimeout(() => {
       keys.delete("ArrowRight");
-      clearInterval(hop);
-    }, 1800);
+      clearInterval(bot);
+    }, 2400);
   });
   begin().then(() => {
     const analyser = conductor!.ctx.createAnalyser();
@@ -226,7 +268,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
     setTimeout(() => {
       clearInterval(probe);
       const rms = Math.sqrt(sumSq / count);
-      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, songBeat: +conductor!.beat.toFixed(2), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
     }, 6500);
   });
 }

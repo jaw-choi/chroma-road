@@ -67,10 +67,15 @@ const checks = [
   ["점프함(시작 높이 +1.5m 이상)", r.maxY > 6 + 1.5, `maxY=${r.maxY}`],
   ["바닥에 착지해 있음", r.grounded === true && r.y >= 6, `y=${r.y}, grounded=${r.grounded}`],
   ["추락 재시작 없음(계단 구간)", r.respawns === 0, `respawns=${r.respawns}`],
-  ["악보 타일 생성", r.tiles > 50, `tiles=${r.tiles}`],
-  ["타일을 밟아 드럼 울림", r.stepHits > 0, `stepHits=${r.stepHits}`],
-  // 시나리오: 1.8초 달린 뒤 멈춤 → 첫 두 마디는 연주, 셋째 마디(8박)부터 대기 루프
+  // 캐논 멜로디 16음/루프 × 성길 약 2.8루프
+  ["악보 타일 생성(멜로디 음마다 1개)", r.tiles >= 40, `tiles=${r.tiles}, 빨/노/파=${r.tileColors}`],
+  ["마디마다 활성 색 타일 보장", r.barsMissingActive === 0, `없는 마디 ${r.barsMissingActive}개`],
+  ["활성 색 타일을 밟아 드럼 울림(자동 플레이)", r.stepHits > 0, `stepHits=${r.stepHits}`],
+  // 시나리오: 2.4초 달린 뒤 x≈16.7(곡 3.6박)에서 멈춤 → 첫 두 마디는 연주, 셋째 마디(8박)부터 대기 루프
   ["앞으로 가면 곡 진행(2마디)", r.songBeat >= 7.99, `songBeat=${r.songBeat}`],
+  // 같은 시나리오에서 연주된 마디는 0, 1, (대기 루프로 1 반복) → 활성 색은 1번 마디 색, 바뀐 횟수는 0번과 1번 색이 다르면 1
+  ["활성 색 = 지금 마디의 색", r.activeColor === r.firstColors?.[1], `active=${r.activeColor}, 순서=${r.firstColors}`],
+  ["색 전환 횟수가 순서표와 일치", r.colorChanges === (r.firstColors?.[0] !== r.firstColors?.[1] ? 1 : 0), `changes=${r.colorChanges}`],
   ["멈추면 곡이 8박에서 멈추고 대기 루프", r.heldBars >= 1 && r.songBeat <= 8.01, `songBeat=${r.songBeat}, heldBars=${r.heldBars}`],
   ["오디오 실행 중", r.state === "running", r.state],
   ["음 이벤트 발생", Object.values(r.fired).every((n) => n > 0), JSON.stringify(r.fired)],

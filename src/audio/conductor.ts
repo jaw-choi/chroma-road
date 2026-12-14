@@ -89,6 +89,25 @@ export class Conductor {
     return s.songBar * B + Math.min(B, (this.audibleTime - s.time) / s.spb);
   }
 
+  /** 지금 들리는 마디가 곡의 몇 번째 마디인지(대기 루프면 반복 중인 마디). 시작 전이면 -1 */
+  get songBar() {
+    return this.slotAt(this.audibleTime)?.songBar ?? -1;
+  }
+
+  /** 지금 마디 안에서 몇 박이 지났는지 (0 ~ beatsPerBar) */
+  get beatInBar() {
+    const s = this.slotAt(this.audibleTime);
+    return s ? (this.audibleTime - s.time) / s.spb : 0;
+  }
+
+  /** 지금 위치 그대로라면 다음 마디가 곡의 몇 번째 마디가 될지(대기 루프 예측 포함). 색 예고용 */
+  get upcomingSongBar() {
+    const t = this.audibleTime;
+    const scheduled = this.slots.find((s) => s.time > t); // 이미 예약된 다음 마디가 있으면 그것
+    if (scheduled) return scheduled.songBar;
+    return decideBar(this.progressOf(), this.nextSongBar).hold ? Math.max(0, this.nextSongBar - 1) : this.nextSongBar;
+  }
+
   /** 지금 들리는 마디의 템포 기어와 대기 루프 여부 */
   get gear() {
     return this.slotAt(this.audibleTime)?.gear ?? 1;

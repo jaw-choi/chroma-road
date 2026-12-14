@@ -1,14 +1,13 @@
 import * as THREE from "three";
-import { SCORE_MAP } from "../data/balance";
+import { PROGRESSION, SCORE_MAP } from "../data/balance";
+import { makeColorSchedule } from "../game/colorSchedule";
 import type { Song, TrackId } from "../music/types";
 import type { LaneGrid } from "./voxel";
 import blocksJson from "@pack/Maps/blocks/blocks.json";
 
 export type TileColor = "red" | "yellow" | "blue";
 
-/** 악기 → 색 (회사 블록표의 red / yellow / blue 양털 블록) */
-export const TRACK_COLOR: Partial<Record<TrackId, TileColor>> = { bass: "red", chord: "yellow", melody: "blue" };
-const ROW: Record<TileColor, number> = { red: 0, yellow: 1, blue: 2 };
+const COLORS: TileColor[] = ["red", "yellow", "blue"];
 
 export interface ScoreTile {
   id: number;
@@ -18,34 +17,39 @@ export interface ScoreTile {
   y: number;
   color: TileColor;
   track: TrackId;
-  /** 음 높이(드럼 음색에 씀) */
+  /** 음 높이(탐 음색, 타일 높이에 씀) */
   midi: number;
   /** 곡에서의 박 위치(반복 포함) */
   beat: number;
 }
 
 /**
- * 악보를 맵 위에 펼친다: x = 박 위치, 색 = 악기, 세로 줄 = 색(빨강 아래, 노랑 가운데, 파랑 위).
- * 같은 박에 같은 악기의 음이 여러 개(화음)면 타일은 하나만 만든다. 높이는 타일 구간의 가장 높은 지면 기준이라
- * 지형에 묻히지 않고, 구덩이 위에서는 직전 지면 높이를 이어 써서 다리가 된다.
+ * 악보를 맵 위에 펼친다. 멜로디 음 하나 = 타일 하나: x = 박 위치, 높이 = 음높이(지면 위 0 ~ heightLevels-1칸),
+ * 색 = 확률표(weights)에서 뽑음(상점에서 확률을 바꾸면 그 색 타일이 늘어난다).
+ * 보장 규칙: 마디마다 그 마디의 활성 색(barColors) 타일이 최소 하나 있다. 없으면 그 마디 첫 타일을 활성 색으로 바꾼다.
+ * 높이는 타일 구간의 가장 높은 지면 기준이라 지형에 묻히지 않고, 구덩이 위에서는 직전 지면 높이를 이어 써서 다리가 된다.
  */
-export function buildScoreTiles(song: Song, grid: LaneGrid, startX: number, endX: number): ScoreTile[] {
+export function buildScoreTiles(
+  song: Song,
+  grid: LaneGrid,
+  startX: number,
+  endX: number,
+  barColors: TileColor[],
+  weights: Record<TileColor, number>,
+): ScoreTile[] {
   const M = SCORE_MAP;
-  const tiles: ScoreTile[] = [];
-  const seen = new Set<string>();
-  let lastGround = grid.groundTop(Math.floor(startX)) ?? 0;
+  const B = PROGRESSION.beatsPerBar;
+  const melody = song.notes.filter((n) => n.track === "melody");
+  const lo = Math.min(...melody.map((n) => n.midi));
+  const hi = Math.max(...melody.map((n) => n.midi));
+  const levelOf = (midi: number) => (hi === lo ? 0 : Math.round(((midi - lo) / (hi - lo)) * (M.heightLevels - 1)));
 
+  const tiles: ScoreTile[] = [];
+  let lastGround = grid.groundTop(Math.floor(startX)) ?? 0;
   for (let loop = 0; ; loop++) {
     const loopStart = startX + loop * song.loopBeats * M.metersPerBeat;
     if (loopStart >= endX) break;
-    for (const n of song.notes) {
-      const color = TRACK_COLOR[n.track];
-      if (!color) continue;
-      const beat = loop * song.loopBeats + n.beat;
-      const key = `${n.track}:${beat}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-
+    for (const n of melody) {
       const x0 = Math.round(loopStart + n.beat * M.metersPerBeat);
       const len = Math.max(1, Math.round(n.dur * M.metersPerBeat) - M.tileGap);
       if (x0 + len > endX) continue;
@@ -55,20 +59,38 @@ export function buildScoreTiles(song: Song, grid: LaneGrid, startX: number, endX
       if (ground === -Infinity) ground = lastGround; // 구덩이 위
       lastGround = ground;
 
-      tiles.push({ id: tiles.length, x0, len, y: ground + ROW[color] * M.rowGap, color, track: n.track, midi: n.midi, beat });
+      const beat = loop * song.loopBeats + n.beat;
+      tiles.push({ id: tiles.length, x0, len, y: ground + levelOf(n.midi), color: "red", track: n.track, midi: n.midi, beat });
     }
+  }
+
+  const drawn = makeColorSchedule(tiles.length, weights, M.tileSeed);
+  tiles.forEach((t, i) => (t.color = drawn[i]));
+  const bars = new Map<number, ScoreTile[]>();
+  for (const t of tiles) {
+    const b = Math.floor(t.beat / B);
+    if (!bars.has(b)) bars.set(b, []);
+    bars.get(b)!.push(t);
+  }
+  for (const [b, list] of bars) {
+    const want = barColors[b % barColors.length];
+    if (!list.some((t) => t.color === want)) list[0].color = want;
   }
   return tiles;
 }
 
-/** 한쪽 방향(위에서만 밟힘) 발판 판정. 아래에서 점프하면 통과한다. */
+/** 한쪽 방향(위에서만 밟힘) 발판 판정. 아래에서 점프하면 통과한다. 활성 색 타일만 밟힌다. */
 export class TilePlatforms {
+  /** 지금 밟을 수 있는 색. null이면 모든 색(음악 시작 전) */
+  active: TileColor | null = null;
+
   constructor(readonly tiles: ScoreTile[]) {}
 
   /** 발이 fromY → toY로 내려오는 동안 [minX, maxX] 구간에서 밟히는 가장 높은 타일 */
   landing(minX: number, maxX: number, fromY: number, toY: number): ScoreTile | null {
     let best: ScoreTile | null = null;
     for (const t of this.tiles) {
+      if (this.active && t.color !== this.active) continue;
       const top = t.y + 1;
       if (maxX <= t.x0 || minX >= t.x0 + t.len) continue;
       if (fromY >= top - 1e-4 && toY <= top && (!best || top > best.y + 1)) best = t;
@@ -77,8 +99,14 @@ export class TilePlatforms {
   }
 }
 
+export interface TileMeshes {
+  group: THREE.Group;
+  /** 색별 재질. 활성/비활성/예고 깜빡임은 불투명도로 표현한다. */
+  materials: Record<TileColor, THREE.MeshBasicMaterial>;
+}
+
 /** 색마다 InstancedMesh 하나. 블록 아틀라스에서 해당 색 칸만 잘라 텍스처로 쓴다. */
-export async function buildTileMeshes(tiles: ScoreTile[], atlasUrl: string): Promise<THREE.Group> {
+export async function buildTileMeshes(tiles: ScoreTile[], atlasUrl: string): Promise<TileMeshes> {
   const atlas = await new THREE.TextureLoader().loadAsync(atlasUrl);
   atlas.magFilter = atlas.minFilter = THREE.NearestFilter;
   atlas.generateMipmaps = false;
@@ -87,21 +115,24 @@ export async function buildTileMeshes(tiles: ScoreTile[], atlasUrl: string): Pro
   const meta = blocksJson as unknown as { tile_px: number; atlas_cols: number; blocks: ({ name: string; tile: { side: number } } | null)[] };
   const rows = atlas.image.height / meta.tile_px;
   const group = new THREE.Group();
+  const materials = {} as Record<TileColor, THREE.MeshBasicMaterial>;
   const geo = new THREE.BoxGeometry(1, 1, 1);
   const m = new THREE.Matrix4();
 
-  for (const color of ["red", "yellow", "blue"] as TileColor[]) {
+  for (const color of COLORS) {
     const idx = meta.blocks.find((b) => b?.name === color)!.tile.side;
     const tex = atlas.clone();
     tex.repeat.set(1 / meta.atlas_cols, 1 / rows);
     tex.offset.set((idx % meta.atlas_cols) / meta.atlas_cols, 1 - (Math.floor(idx / meta.atlas_cols) + 1) / rows);
     const mine = tiles.filter((t) => t.color === color);
     const count = mine.reduce((s, t) => s + t.len, 0);
-    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ map: tex }), count);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
+    materials[color] = mat;
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
     let i = 0;
     for (const t of mine) for (let x = t.x0; x < t.x0 + t.len; x++) mesh.setMatrixAt(i++, m.makeTranslation(x + 0.5, t.y + 0.5, 7.5));
     mesh.name = `tiles_${color}`;
     group.add(mesh);
   }
-  return group;
+  return { group, materials };
 }
