@@ -87,6 +87,7 @@ let gridStatus = "충돌 격자 불러오는 중";
 const scoreStartX = () => MAP.spawn[0] + SCORE_MAP.startOffset;
 let tiles: ScoreTile[] = [];
 let stepHits = 0;
+let stepNotes = 0; // 밟아서 울린 멜로디 음 수
 let platforms: TilePlatforms | null = null;
 let tileMeshes: TileMeshes | null = null;
 const COLOR_SCHEDULE_BARS = 64;
@@ -235,6 +236,7 @@ async function begin() {
   await ready;
   startEl.remove();
   conductor = new Conductor();
+  conductor.autoMelody = false; // 멜로디는 타일을 밟아야 울린다
   conductor.progressOf = () => (body ? (body.x - scoreStartX()) / metersPerBeat(curStage().song) : -Infinity);
   await startRun();
 }
@@ -391,12 +393,14 @@ function barsMissingActive() {
   return [...bars].filter((b) => !tiles.some((t) => Math.floor(t.beat / PROGRESSION.beatsPerBar) === b && t.color === colorSchedule[b % COLOR_SCHEDULE_BARS])).length;
 }
 
-/** 타일 색에 따라 드럼을 울린다: 빨강 = 킥, 노랑 = 스네어, 파랑 = 그 음 높이의 탐(한 옥타브 아래) */
+/** 밟은 타일의 멜로디 음을 울리고, 색에 따라 드럼을 더한다: 빨강 = 킥, 노랑 = 스네어, 파랑 = 그 음 높이의 탐(한 옥타브 아래) */
 function playStep(t: ScoreTile) {
   const c = conductor!;
   const perfectOff = c.gridOffset(SCORE.perfectGridPerBeat);
   const off = c.hit(
     (time, out) => {
+      c.synth.play("melody", t.midi, time, STEP_DRUM.noteSec, c.out("melody"));
+      stepNotes++;
       if (t.color === "red") c.synth.drum(KICK, time, out);
       else if (t.color === "yellow") c.synth.drum(SNARE, time, out);
       else c.synth.tom(t.midi - 12, time, out);
@@ -612,7 +616,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
     setTimeout(() => {
       clearInterval(probe);
       const rms = Math.sqrt(sumSq / count);
-      console.log("SELFTEST " + JSON.stringify({ loadMs, map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, score: keeper.score, combo: keeper.combo, breaks: keeper.breaks, perfects: keeper.perfects, failLine: +failLineNow().toFixed(1), failLineAfter: +failLineAt(FAIL_LINE.graceSec + 20, stageFail()).toFixed(1), stageId: curStage().id, tutorialStep, tip: tip.textContent, goalX: goalX(), maxTileEnd: Math.max(...tiles.map((t) => t.x0 + t.len)), pitTiles: tiles.filter((t) => t.overPit).length, pitTilesOff: tiles.filter((t) => t.overPit && t.color !== colorSchedule[Math.floor(t.beat / PROGRESSION.beatsPerBar) % COLOR_SCHEDULE_BARS]).length, stage, failures, fxSpawned: fx.spawned, popCount, mood, chordOn: conductor!.isLayerOn("chord"), moodSamples: [moodOf(100, 90, 0, 30), moodOf(200, 90, 0, 30), moodOf(200, 90, 10, 30), moodOf(0, 0, 0, 5), moodOf(100, 90, 10, 30)], hudDebug: hud.textContent.includes("충돌 격자"), hudColor: !!hud.querySelector(".chip"), songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+      console.log("SELFTEST " + JSON.stringify({ loadMs, map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, stepNotes, autoMelody: conductor!.autoMelody, score: keeper.score, combo: keeper.combo, breaks: keeper.breaks, perfects: keeper.perfects, failLine: +failLineNow().toFixed(1), failLineAfter: +failLineAt(FAIL_LINE.graceSec + 20, stageFail()).toFixed(1), stageId: curStage().id, tutorialStep, tip: tip.textContent, goalX: goalX(), maxTileEnd: Math.max(...tiles.map((t) => t.x0 + t.len)), pitTiles: tiles.filter((t) => t.overPit).length, pitTilesOff: tiles.filter((t) => t.overPit && t.color !== colorSchedule[Math.floor(t.beat / PROGRESSION.beatsPerBar) % COLOR_SCHEDULE_BARS]).length, stage, failures, fxSpawned: fx.spawned, popCount, mood, chordOn: conductor!.isLayerOn("chord"), moodSamples: [moodOf(100, 90, 0, 30), moodOf(200, 90, 0, 30), moodOf(200, 90, 10, 30), moodOf(0, 0, 0, 5), moodOf(100, 90, 10, 30)], hudDebug: hud.textContent.includes("충돌 격자"), hudColor: !!hud.querySelector(".chip"), songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
       // 실패 경로: 실패선 시계를 60초 앞당겨 점수가 실패선 아래로 내려가게 하고, 재시작 뒤 상태를 남긴다.
       runStart -= 60;
       setTimeout(() => {

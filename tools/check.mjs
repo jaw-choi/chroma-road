@@ -127,6 +127,7 @@ const checks = [
   ["악보 타일 생성(멜로디 음마다 1개)", r.tiles >= 12, `tiles=${r.tiles}, 빨/노/파=${r.tileColors}`],
   ["마디마다 활성 색 타일 보장", r.barsMissingActive === 0, `없는 마디 ${r.barsMissingActive}개`],
   ["활성 색 타일을 밟아 드럼 울림(자동 플레이)", r.stepHits > 0, `stepHits=${r.stepHits}`],
+  ["멜로디는 밟아야 울림(자동 연주 꺼짐, 밟을 때마다 그 음)", r.autoMelody === false && r.stepNotes === r.stepHits && r.stepNotes > 0, `autoMelody=${r.autoMelody}, 음 ${r.stepNotes}/밟음 ${r.stepHits}`],
   // 시나리오: x≈15.5(곡 3박)까지 달린 뒤 멈춤 → 첫 두 마디는 연주, 셋째 마디(8박)부터 대기 루프
   ["앞으로 가면 곡 진행(2마디)", r.songBeat >= 7.99, `songBeat=${r.songBeat}`],
   // 같은 시나리오에서 연주된 마디는 0, 1, (대기 루프로 1 반복) → 활성 색은 1번 마디 색, 바뀐 횟수는 0번과 1번 색이 다르면 1

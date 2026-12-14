@@ -67,6 +67,8 @@ export class Conductor {
   progressOf: () => number = () => -Infinity;
   /** 지금까지 대기 루프로 돈 마디 수 */
   heldBars = 0;
+  /** false면 멜로디는 자동으로 연주하지 않는다(플레이어가 타일을 밟아 연주). 음 이벤트는 그대로 낸다. */
+  autoMelody = true;
 
   private song: Song | null = null;
   private barsPerLoop = 0;
@@ -154,6 +156,11 @@ export class Conductor {
     this.pending = [];
   }
 
+  /** 트랙의 출력(레이어 켜기/끄기가 적용된다) */
+  out(t: TrackId): AudioNode {
+    return this.layers[t];
+  }
+
   isLayerOn(t: TrackId) {
     return this.layerOn[t];
   }
@@ -222,7 +229,7 @@ export class Conductor {
       for (const n of this.notesByBar[loopBar]) {
         if (d.hold && !holdTracks.includes(n.track)) continue;
         const time = this.nextBarTime + (n.beat - loopBar * B) * spb;
-        this.synth.play(n.track, n.midi, time, n.dur * spb, this.layers[n.track]);
+        if (this.autoMelody || n.track !== "melody") this.synth.play(n.track, n.midi, time, n.dur * spb, this.layers[n.track]);
         this.pending.push({ ...n, time });
       }
       this.slots.push({ time: this.nextBarTime, spb, songBar, hold: d.hold, gear: d.gear });
