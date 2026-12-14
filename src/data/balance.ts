@@ -183,3 +183,12 @@ export const RESPAWN_BACK = 2;
 
 /** 골에 닿은 뒤 결과 화면까지 기다리는 시간(초). 이동안 클리어 연출(주문 → 엄지)이 보인다 */
 export const RESULT_DELAY_SEC = 1.2;
+
+/** 악기 레이어 보상: 실패선과의 여유에 따라 음악 두께와 화면 밝기가 바뀐다 */
+export const MOOD = {
+  /** 점수가 실패선 + max(dangerMin, 실패선 × dangerShare)보다 낮으면 위험: 화음 악기가 빠지고 화면이 어두워진다 */
+  dangerShare: 0.25,
+  dangerMin: 30,
+  /** 콤보가 이 이상이면 쾌조: 화면이 밝아진다 */
+  hotCombo: 8,
+};

@@ -149,6 +149,9 @@ const checks = [
   ["클리어 연출(주문 이펙트 3개 → 엄지 동작)", re.fxClear >= 3 && re.celebrated === true, me ? `이펙트 ${re.fxClear}개, 엄지=${re.celebrated}` : "SELFTEST_ENCORE 없음"],
   ["점수 팝업(밟은 타일마다 +점수)", r.popCount >= r.stepHits && r.stepHits > 0, `팝업 ${r.popCount}개, 밟은 타일 ${r.stepHits}`],
   ["HUD: 지금 색 표시, 디버그 정보는 ?debug에서만", r.hudColor === true && r.hudDebug === false, `색 칩=${r.hudColor}, 디버그=${r.hudDebug}`],
+  // 악기 레이어 보상: 위험(실패선 근처) = 화음 빠짐·어두움, 콤보 8+ = 밝음, 유예 시간엔 위험 없음, 위험이 쾌조보다 먼저
+  ["분위기 규칙(위험/보통/쾌조)", JSON.stringify(r.moodSamples) === JSON.stringify(["danger", "normal", "hot", "normal", "danger"]) && r.mood === "normal" && r.chordOn === true, `표본 ${r.moodSamples}, 지금 ${r.mood}, 화음=${r.chordOn}`],
+  ["재시작하면 분위기 보통, 화음 다시 켜짐", rf.mood === "normal" && rf.chordOn === true, mf ? `mood=${rf.mood}, 화음=${rf.chordOn}` : "SELFTEST_FAIL 없음"],
   ["오디오 실행 중", r.state === "running", r.state],
   ["음 이벤트 발생", Object.values(r.fired).every((n) => n > 0), JSON.stringify(r.fired)],
   ["소리 남", r.rms > 0.01, `rms=${r.rms}`],
