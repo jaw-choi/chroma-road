@@ -2,7 +2,7 @@
 // 1) ?selftest로 열어 콘솔의 SELFTEST 결과와 오류를 확인  2) 스크린샷을 dist/check.png에 저장
 // npm run check -- --snap <이름> [--snap-at <ms>] : 통과하면 스크린샷을 docs/progress/img/<날짜-시각>_<이름>.png로 남긴다(진행 기록용).
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -17,7 +17,6 @@ if (!chrome) fail("크롬을 찾지 못했습니다. CHROME_PATH 환경 변수�
 
 const html = resolve("dist/index.html");
 if (!existsSync(html)) fail("dist/index.html이 없습니다. 먼저 빌드하세요.");
-const url = pathToFileURL(html).href + "?selftest";
 
 const BASE_FLAGS = [
   "--headless=new",
@@ -27,15 +26,45 @@ const BASE_FLAGS = [
   "--host-resolver-rules=MAP * ~NOTFOUND", // 오프라인 흉내: 모든 외부 주소 차단
 ];
 
-/** until: 로그에 이 패턴이 나오면 바로 끝낸다(시나리오가 끝났으니 더 기다릴 필요 없음) */
-function runChrome(extraFlags, timeoutMs, until = null) {
+/** 크롬 개발자 프로토콜(CDP)로 지금 화면을 PNG로 저장한다(실제 시간 실행 중에 찍기 위해) */
+async function captureScreenshot(port, file) {
+  const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  const page = pages.find((t) => t.type === "page");
+  if (!page) throw new Error("페이지 대상 없음");
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((ok, ng) => {
+    ws.onerror = ng;
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: "Page.captureScreenshot", params: { format: "png" } }));
+    ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.id !== 1) return;
+      if (msg.result) writeFileSync(file, Buffer.from(msg.result.data, "base64"));
+      ws.close();
+      msg.result ? ok() : ng(new Error(JSON.stringify(msg.error)));
+    };
+  });
+}
+
+/**
+ * until: 로그에 이 패턴이 나오면 끝낸다(시나리오가 끝났으니 더 기다릴 필요 없음).
+ * shots: 실행 시작 후 atMs에 화면을 file로 저장(가상 시간 스크린샷은 큰 HTML에서 로딩이 멈춘 화면을 찍어 실제 시간으로 바꿈).
+ */
+function runChrome(extraFlags, timeoutMs, until = null, query = "?selftest", shots = []) {
   const profile = mkdtempSync(join(tmpdir(), "chroma-check-"));
   return new Promise((done) => {
-    const p = spawn(chrome, [...BASE_FLAGS, `--user-data-dir=${profile}`, ...extraFlags, url]);
+    const p = spawn(chrome, [...BASE_FLAGS, `--user-data-dir=${profile}`, ...extraFlags, pathToFileURL(html).href + query]);
     let log = "";
+    let shotsStarted = false;
+    const shotJobs = [];
+    const finish = () => Promise.allSettled(shotJobs).then(() => setTimeout(() => p.kill(), 300));
     p.stderr.on("data", (d) => {
       log += d;
-      if (until && until.test(log)) setTimeout(() => p.kill(), 300);
+      const port = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(log)?.[1];
+      if (port && !shotsStarted) {
+        shotsStarted = true;
+        for (const s of shots) shotJobs.push(new Promise((r) => setTimeout(r, s.atMs)).then(() => captureScreenshot(port, s.file)).catch((e) => console.error(`스크린샷 실패: ${e}`)));
+      }
+      if (until && until.test(log)) finish();
     });
     p.stdout.on("data", (d) => (log += d));
     const timer = setTimeout(() => p.kill(), timeoutMs);
@@ -55,8 +84,15 @@ function fail(msg) {
   process.exit(1);
 }
 
-// 1) 실제 시간으로 실행(오디오 시계가 흘러야 하므로 가상 시간을 쓰지 않음)
-const log = await runChrome(["--enable-logging=stderr", "--v=0", "--remote-debugging-port=0"], 25000, /SELFTEST_SHOP /);
+// 1) 실제 시간으로 실행(오디오 시계가 흘러야 하므로 가상 시간을 쓰지 않음). 같은 실행에서 스크린샷도 찍는다.
+// --snap-at <ms>: 실행 시작 후 몇 ms에 찍을지(기본 4500 = 튜토리얼을 달리는 장면, 약 13000 = 결과 화면, 약 15000 = 스테이지 3)
+const shot = resolve("dist/check.png");
+rmSync(shot, { force: true });
+const atIdx = process.argv.indexOf("--snap-at");
+const shotAt = atIdx > 0 ? Number(process.argv[atIdx + 1]) : 4500;
+const log = await runChrome(["--enable-logging=stderr", "--v=0", "--remote-debugging-port=0", "--window-size=1280,720"], 30000, /SELFTEST_MAP /, "?selftest", [{ atMs: shotAt, file: shot }]);
+// 음량 검사는 따로(게임을 시작하지 않는 ?audiotest)
+const audioLog = await runChrome(["--enable-logging=stderr", "--v=0", "--remote-debugging-port=0"], 40000, /SELFTEST_AUDIO /, "?audiotest");
 const errors = log.split("\n").filter((l) => /Uncaught|:ERROR:CONSOLE/.test(l));
 const m = log.match(/SELFTEST (\{.*\})/);
 if (!m) fail("SELFTEST 결과가 없습니다.\n" + errors.join("\n"));
@@ -64,11 +100,16 @@ const r = JSON.parse(m[1]);
 const mf = log.match(/SELFTEST_FAIL (\{.*\})/);
 const rf = mf ? JSON.parse(mf[1]) : {};
 const share = (c) => (c ? c[0] / (c[0] + c[1] + c[2]) : 0);
+const ma = audioLog.match(/SELFTEST_AUDIO (\[.*\])/);
+const songsAudio = ma ? JSON.parse(ma[1]) : [];
+const mm = log.match(/SELFTEST_MAP (\{.*\})/);
+const rm = mm ? JSON.parse(mm[1]) : {};
 const ms = log.match(/SELFTEST_SHOP (\{.*\})/);
 const rs = ms ? JSON.parse(ms[1]) : {};
 
 const checks = [
   ["오류 없음", errors.length === 0, errors.join(" | ")],
+  ["로딩 5초 이내(클릭해서 시작까지)", r.loadMs > 0 && r.loadMs < 5000, `${r.loadMs}ms`],
   ["맵 불러옴", String(r.map).includes("불러옴"), r.map],
   ["캐릭터 불러옴", typeof r.player === "number", `x=${r.player}`],
   ["캐릭터 이동", typeof r.player === "number" && r.player > 8, `x=${r.player}`],
@@ -80,7 +121,7 @@ const checks = [
   ["악보 타일 생성(멜로디 음마다 1개)", r.tiles >= 12, `tiles=${r.tiles}, 빨/노/파=${r.tileColors}`],
   ["마디마다 활성 색 타일 보장", r.barsMissingActive === 0, `없는 마디 ${r.barsMissingActive}개`],
   ["활성 색 타일을 밟아 드럼 울림(자동 플레이)", r.stepHits > 0, `stepHits=${r.stepHits}`],
-  // 시나리오: 2.4초 달린 뒤 x≈16.7(곡 3.6박)에서 멈춤 → 첫 두 마디는 연주, 셋째 마디(8박)부터 대기 루프
+  // 시나리오: x≈15.5(곡 3박)까지 달린 뒤 멈춤 → 첫 두 마디는 연주, 셋째 마디(8박)부터 대기 루프
   ["앞으로 가면 곡 진행(2마디)", r.songBeat >= 7.99, `songBeat=${r.songBeat}`],
   // 같은 시나리오에서 연주된 마디는 0, 1, (대기 루프로 1 반복) → 활성 색은 1번 마디 색, 바뀐 횟수는 0번과 1번 색이 다르면 1
   ["활성 색 = 지금 마디의 색", r.activeColor === r.firstColors?.[1], `active=${r.activeColor}, 순서=${r.firstColors}`],
@@ -94,8 +135,10 @@ const checks = [
   ["유예 시간 안에 실패하지 않음", r.stage === "play" && r.failures === 0, `stage=${r.stage}, failures=${r.failures}`],
   ["클리어하면 결과 화면과 공명석", rs.panelShown === true && rs.gained > 0, ms ? `panel=${rs.panelShown}, 공명석 +${rs.gained}` : "SELFTEST_SHOP 없음"],
   ["상점 구매가 저장됨(localStorage)", rs.storedRed === 1 && rs.storedStones === rs.afterBuy && rs.afterBuy < rs.gained, `빨강 Lv=${rs.storedRed}, 공명석 ${rs.gained}→${rs.afterBuy}, 저장 ${rs.storedStones}`],
-  ["튜토리얼 클리어 → 다음 스테이지로", rs.hasNext && rs.stageAfter === "canon" && rs.colorsAfter?.reduce((a, b) => a + b, 0) >= 40 && rs.tutorialDone === true && rs.stage === "play" && rs.panelHidden, `next=${rs.hasNext}, stage=${rs.stageAfter}(타일 ${rs.colorsAfter?.reduce((a, b) => a + b, 0)}개), tutorialDone=${rs.tutorialDone}`],
+  ["튜토리얼 클리어 → 다음 스테이지로", rs.hasNext && rs.stageAfter === "mozart" && rs.colorsAfter?.reduce((a, b) => a + b, 0) >= 40 && rs.tutorialDone === true && rs.stage === "play" && rs.panelHidden, `next=${rs.hasNext}, stage=${rs.stageAfter}(타일 ${rs.colorsAfter?.reduce((a, b) => a + b, 0)}개), tutorialDone=${rs.tutorialDone}`],
   ["업그레이드 반영: 빨강 비율 증가, 활성 색 보장 유지", share(rs.colorsAfter) > share(rs.colorsBefore) && rs.barsMissingActive === 0, `빨/노/파 ${rs.colorsBefore}→${rs.colorsAfter}, 누락 마디 ${rs.barsMissingActive}`],
+  ["모든 곡 음량: 피크 < 0.95, 소리 남(오프라인 렌더링, 1.5배)", songsAudio.length >= 4 && songsAudio.every((x) => x.peak < 0.95 && x.rms > 0.01), songsAudio.map((x) => `${x.id} ${x.peak}/${x.rms}`).join(", ") || "SELFTEST_AUDIO 없음"],
+  ["스테이지 3으로 맵 전환(밤의 숲, 그리그)", rm.mapId === "witch" && String(rm.mapStatus).includes("마녀의 숲") && rm.night === true && rm.song === "grieg" && rm.tiles >= 40 && rm.barsMissingActive === 0 && rm.bodyX < 6, mm ? `${rm.mapStatus}, 밤=${rm.night}, 곡=${rm.song}, 타일 ${rm.tiles}, 누락 마디 ${rm.barsMissingActive}, x=${rm.bodyX}` : "SELFTEST_MAP 없음"],
   ["실패선 아래면 실패 후 처음부터 재시작", rf.failures === 1 && rf.stage === "play" && rf.score === 0 && rf.breaks === 0 && rf.x < 10 && rf.songBeat < 4, mf ? `failures=${rf.failures}, stage=${rf.stage}, score=${rf.score}, x=${rf.x}, songBeat=${rf.songBeat}` : "SELFTEST_FAIL 없음"],
   ["오디오 실행 중", r.state === "running", r.state],
   ["음 이벤트 발생", Object.values(r.fired).every((n) => n > 0), JSON.stringify(r.fired)],
@@ -114,12 +157,6 @@ const playLast = (play.stdout || "").trim().split("\n").pop();
 console.log(`${play.status === 0 ? "✓" : "✗"} 플레이 봇 전 스테이지 통과  (${play.status === 0 ? playLast : (play.stdout + play.stderr).slice(-800)})`);
 ok &&= play.status === 0;
 
-// 2) 스크린샷(가상 시간으로 빨리 감기, 오른쪽 이동 중인 장면)
-const shot = resolve("dist/check.png");
-// --snap-at <ms>: selftest 시나리오의 다른 시점을 찍고 싶을 때(예: 10300 = 클리어 결과 화면)
-const atIdx = process.argv.indexOf("--snap-at");
-const budget = atIdx > 0 ? Number(process.argv[atIdx + 1]) : 1300;
-await runChrome([`--virtual-time-budget=${budget}`, "--window-size=1280,720", `--screenshot=${shot}`], 30000);
 console.log(existsSync(shot) ? `✓ 스크린샷  (${shot})` : "✗ 스크린샷 실패");
 
 if (!ok) fail("검사 실패");
