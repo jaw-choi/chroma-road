@@ -8,6 +8,32 @@ const TICK_MS = 25;
 const LAYER_FADE_SEC = 0.08;
 const MASTER_GAIN = 0.7;
 
+/** 마스터 음량을 낮추고 리미터(압축기)를 걸어 여러 악기가 겹쳐도 1.0을 넘어 찢어지지 않게 한다(게임·음량 검사 공용). */
+export function connectMaster(master: GainNode, limiter: DynamicsCompressorNode, dest: AudioNode) {
+  limiter.threshold.value = -10;
+  limiter.knee.value = 6;
+  limiter.ratio.value = 12;
+  limiter.attack.value = 0.003;
+  limiter.release.value = 0.15;
+  master.gain.value = MASTER_GAIN;
+  master.connect(limiter).connect(dest);
+}
+
+/** 곡 한 루프를 오프라인으로 렌더링해 피크와 평균 음량을 잰다(자가 검사용, 실제 시간이 들지 않음). */
+export async function measureSong(song: Song, gear = 1): Promise<{ peak: number; rms: number }> {
+  const spb = 60 / song.bpm / gear;
+  const sec = song.loopBeats * spb + 1;
+  const ctx = new OfflineAudioContext(1, Math.ceil(sec * 44100), 44100);
+  const master = ctx.createGain();
+  connectMaster(master, ctx.createDynamicsCompressor(), ctx.destination);
+  const synth = new Synth(ctx);
+  for (const n of song.notes) synth.play(n.track, n.midi, 0.05 + n.beat * spb, n.dur * spb, master);
+  const d = (await ctx.startRendering()).getChannelData(0);
+  let peak = 0, sum = 0;
+  for (const v of d) { peak = Math.max(peak, Math.abs(v)); sum += v * v; }
+  return { peak, rms: Math.sqrt(sum / d.length) };
+}
+
 export interface FiredNote extends NoteEvent {
   /** AudioContext 기준 실제 발음 시각 */
   time: number;
@@ -52,15 +78,7 @@ export class Conductor {
   private timer = 0;
 
   constructor() {
-    // 마스터 음량을 낮추고 리미터(압축기)를 걸어 여러 악기가 겹쳐도 1.0을 넘어 찢어지지 않게 한다.
-    const limiter = this.output;
-    limiter.threshold.value = -10;
-    limiter.knee.value = 6;
-    limiter.ratio.value = 12;
-    limiter.attack.value = 0.003;
-    limiter.release.value = 0.15;
-    this.master.gain.value = MASTER_GAIN;
-    this.master.connect(limiter).connect(this.ctx.destination);
+    connectMaster(this.master, this.output, this.ctx.destination);
     for (const t of TRACKS) {
       const g = this.ctx.createGain();
       g.connect(this.master);

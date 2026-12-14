@@ -1,4 +1,4 @@
-import { HAT, KICK, SNARE, type TrackId } from "../music/types";
+import { CRASH, KICK, OPEN_HAT, SNARE, TOM_HI, TOM_LO, TOM_MID, type TrackId } from "../music/types";
 
 const midiToHz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -6,7 +6,7 @@ const midiToHz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 export class Synth {
   private noise: AudioBuffer;
 
-  constructor(private ctx: AudioContext) {
+  constructor(private ctx: BaseAudioContext) {
     const len = ctx.sampleRate;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
@@ -47,14 +47,14 @@ export class Synth {
   }
 
   /** 음 높이가 있는 탐. 파랑(멜로디) 타일을 밟을 때 그 음으로 울린다. */
-  tom(midi: number, t: number, out: AudioNode) {
+  tom(midi: number, t: number, out: AudioNode, peak = 0.45) {
     const ctx = this.ctx;
     const osc = ctx.createOscillator();
     const env = ctx.createGain();
     const f = midiToHz(midi);
     osc.frequency.setValueAtTime(f * 1.6, t);
     osc.frequency.exponentialRampToValueAtTime(f, t + 0.05);
-    env.gain.setValueAtTime(0.45, t);
+    env.gain.setValueAtTime(peak, t);
     env.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
     osc.connect(env).connect(out);
     osc.start(t);
@@ -62,6 +62,7 @@ export class Synth {
   }
 
   drum(kind: number, t: number, out: AudioNode) {
+    if (kind === TOM_LO || kind === TOM_MID || kind === TOM_HI) return this.tom(kind, t, out, 0.3);
     const ctx = this.ctx;
     const env = ctx.createGain();
     env.connect(out);
@@ -82,10 +83,13 @@ export class Synth {
     src.buffer = this.noise;
     const filter = ctx.createBiquadFilter();
     const isSnare = kind === SNARE;
-    filter.type = isSnare ? "bandpass" : "highpass";
-    filter.frequency.value = isSnare ? 1500 : 8000;
-    const len = isSnare ? 0.14 : kind === HAT ? 0.03 : 0.1;
-    env.gain.setValueAtTime(isSnare ? 0.12 : 0.035, t);
+    // 노이즈 계열: [필터, 주파수, 길이(초), 음량]
+    const [type, freq, len, gain] = (
+      isSnare ? ["bandpass", 1500, 0.14, 0.12] : kind === OPEN_HAT ? ["highpass", 7000, 0.18, 0.04] : kind === CRASH ? ["highpass", 4500, 0.7, 0.05] : ["highpass", 8000, 0.03, 0.035]
+    ) as [BiquadFilterType, number, number, number];
+    filter.type = type;
+    filter.frequency.value = freq;
+    env.gain.setValueAtTime(gain, t);
     env.gain.exponentialRampToValueAtTime(0.001, t + len);
     src.connect(filter).connect(env);
     src.start(t, Math.random() * 0.5);
