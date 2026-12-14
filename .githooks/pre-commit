@@ -6,7 +6,7 @@ files=$(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACMR
 
 for f in $files; do
   case "$f" in
-    *리소스팩*|dist/*|docs/ai_log_raw/*|*.glb|*.webp|*.gz|*.mp4|*.jsonl|*.pdf)
+    *리소스팩*|dist/*|docs/ai_log_raw/*|docs/progress/img/*|*.glb|*.webp|*.gz|*.mp4|*.jsonl|*.pdf)
       echo "[pre-commit] 막음: $f (회사 리소스·빌드 결과·대화 원본·제출물은 커밋 금지)"; fail=1 ;;
   esac
   size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)

@@ -1,7 +1,8 @@
 // npm run check — 빌드된 dist/index.html을 "네트워크 없는 크롬 + file://"로 실제 실행해 검사한다.
 // 1) ?selftest로 열어 콘솔의 SELFTEST 결과와 오류를 확인  2) 스크린샷을 dist/check.png에 저장
+// npm run check -- --snap <이름> : 통과하면 스크린샷을 docs/progress/img/<날짜-시각>_<이름>.png로 남긴다(진행 기록용).
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -66,6 +67,8 @@ const checks = [
   ["점프함(시작 높이 +1.5m 이상)", r.maxY > 6 + 1.5, `maxY=${r.maxY}`],
   ["바닥에 착지해 있음", r.grounded === true && r.y >= 6, `y=${r.y}, grounded=${r.grounded}`],
   ["추락 재시작 없음(계단 구간)", r.respawns === 0, `respawns=${r.respawns}`],
+  ["악보 타일 생성", r.tiles > 50, `tiles=${r.tiles}`],
+  ["타일을 밟아 드럼 울림", r.stepHits > 0, `stepHits=${r.stepHits}`],
   ["오디오 실행 중", r.state === "running", r.state],
   ["음 이벤트 발생", Object.values(r.fired).every((n) => n > 0), JSON.stringify(r.fired)],
   ["소리 남", r.rms > 0.01, `rms=${r.rms}`],
@@ -84,3 +87,15 @@ console.log(existsSync(shot) ? `✓ 스크린샷  (${shot})` : "✗ 스크린샷
 
 if (!ok) fail("검사 실패");
 console.log("모든 검사 통과");
+
+const snapIdx = process.argv.indexOf("--snap");
+if (snapIdx > 0 && existsSync(shot)) {
+  const name = process.argv[snapIdx + 1] ?? "snap";
+  const d = new Date();
+  const p2 = (n) => String(n).padStart(2, "0");
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+  mkdirSync("docs/progress/img", { recursive: true });
+  const dest = `docs/progress/img/${stamp}_${name}.png`;
+  copyFileSync(shot, dest);
+  console.log(`✓ 진행 기록 이미지  (${dest})`);
+}

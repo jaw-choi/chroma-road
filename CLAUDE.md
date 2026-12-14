@@ -19,6 +19,7 @@
 ## 작업 방식
 - 기능 하나를 작게 만들고, **커밋 전에 `npm run check`**(빌드 + 오프라인 크롬 file:// 자동 검사 + `dist/check.png` 스크린샷)를 통과시킨다. 새 기능은 `?selftest` 결과와 `tools/check.mjs` 검사 항목에 추가한다.
 - 새로 클론하면 `git config core.hooksPath .githooks`로 커밋 보호 장치를 켠다.
+- **진행 기록:** 기능이나 결정이 하나 끝날 때마다 `npm run check -- --snap <번호_이름>`으로 화면을 남기고, `docs/PROGRESS.md`에 시간순 항목(무엇을 / 왜 / 검증 수치 / 이미지 / 회고 메모: 잘된 점, 문제와 해결, AI 활용)을 추가한다. 이미지(`docs/progress/img/`)는 회사 아트가 찍혀 있어 로컬에만 둔다. 마감 전에 이 기록으로 회고록 `docs/RETRO.md`와 기획안 PDF를 만든다.
 - 수치(HP, 데미지, 스폰 수, 쿨다운)는 `src/data/balance.ts` 한곳에 모은다. 하드코딩하지 않는다.
 - 완료 기준은 "빌드된 단일 HTML에서 동작함"이다. 개발 서버에서만 동작하는 것은 완료가 아니다.
 - 중요한 결정은 `docs/DEV_LOG.md`에 한 줄로 남긴다. 기획안 PDF와 AI 기록 MD의 재료가 된다.
