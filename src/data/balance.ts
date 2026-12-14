@@ -78,3 +78,43 @@ export const COLOR_RULE = {
   /** 예고 깜빡임 속도 (초당 횟수) */
   warnBlinkHz: 6,
 };
+
+/** 점수: 타일 한 번 = (기본 + 족보 점수) × (콤보 배수 × 족보 배수 × Perfect 배수) */
+export const SCORE = {
+  /** 활성 색 타일을 밟을 때 기본 점수 */
+  base: 10,
+  /** 콤보 1당 배수 증가 (콤보 배수 = 1 + combo × comboStep) */
+  comboStep: 0.05,
+  /** 콤보 배수 상한 */
+  comboMultMax: 4,
+  /** 활성 색 타일을 놓쳤을 때 남는 콤보 비율(0 = 초기화, 0.5 = 절반) */
+  missComboKeep: 0.5,
+  /** 활성 색 타일을 놓치거나 죽을 때마다 깎는 점수(0 아래로는 안 내려감). 실수 2번과 4번을 가르는 핵심 값 */
+  missPenalty: 140,
+  /** 박자 격자에서 이 시간(초) 이내로 밟으면 Perfect */
+  perfectWindowSec: 0.06,
+  /** Perfect 판정 격자: 1박을 몇 칸으로 나눌지(2 = 8분음표. 드럼 소리 격자보다 성기게 해야 아무렇게나 밟아도 Perfect가 되지 않는다) */
+  perfectGridPerBeat: 2,
+  perfectMult: 1.5,
+  /** 족보: 같은 색 3연속(화음), 빨→노→파(아르페지오), 같은 색 5연속 + 마지막 Perfect(코다) */
+  hands: {
+    chord: { chips: 30, mult: 2 },
+    arpeggio: { chips: 50, mult: 3 },
+    coda: { chips: 100, mult: 5 },
+  },
+};
+
+/**
+ * 실패선: 곡 시작 후 실제 시간(초)에 따라 오르는 '실패 점수'. 점수가 이보다 낮아지면 스테이지 실패.
+ * 값은 `npm run sim`으로 정했다(Perfect 70% 플레이어 기준 실수 2번 통과 88%, 4번 통과 19%).
+ */
+export const FAIL_LINE = {
+  /** 처음 이 시간(초) 동안은 0 (캐논 84 BPM 4마디 ≈ 11.4초) */
+  graceSec: 11.4,
+  /** 초당 기본 상승량 */
+  rate: 0.823,
+  /** 가속: 유예 이후 경과 시간 t에 대해 accel × t² 만큼 더한다 */
+  accel: 0.0823,
+  /** 실패 화면을 보여 준 뒤 처음부터 다시 시작하기까지 (초) */
+  restartDelaySec: 2,
+};
