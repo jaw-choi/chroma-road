@@ -57,6 +57,12 @@ export const BEAT_FX = {
   decay: 7,
   /** 마디 첫 박에 카메라가 내려앉는 거리 (m). 다른 박은 절반 */
   camBump: 0.12,
+  /** 다음 음 표시 링: 이 박 수 전부터 줄어들기 시작해 그 음의 박에 타일 크기가 된다 */
+  guideBeats: 2,
+  /** 링이 가장 클 때 배율 */
+  guideScale: 3,
+  /** 곡 위치 빛줄기 불투명도 */
+  beamOpacity: 0.35,
 };
 
 export const CAMERA = {
