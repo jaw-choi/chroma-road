@@ -45,6 +45,11 @@ export class ScoreKeeper {
     return { points, perfect, hand, combo: this.combo };
   }
 
+  /** 경로 안내 별 같은 작은 보너스(콤보·손패와 무관) */
+  bonus(points: number) {
+    this.score += points;
+  }
+
   /** 활성 색 타일을 놓치거나 죽으면 콤보가 깎이고 손패가 사라지고 벌점을 받는다(지면을 밟는 것은 괜찮다) */
   /** 깎인 점수를 돌려준다 */
   breakCombo(): number {

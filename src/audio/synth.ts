@@ -61,6 +61,22 @@ export class Synth {
     osc.stop(t + 0.4);
   }
 
+  /** 별을 먹을 때 짧은 반짝 소리(높은 사인파 두 개) */
+  chime(t: number, out: AudioNode, peak = 0.12) {
+    const ctx = this.ctx;
+    for (const [f, d] of [[2093, 0.25], [3136, 0.18]]) {
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = f;
+      env.gain.setValueAtTime(peak, t);
+      env.gain.exponentialRampToValueAtTime(0.001, t + d);
+      osc.connect(env).connect(out);
+      osc.start(t);
+      osc.stop(t + d + 0.02);
+    }
+  }
+
   drum(kind: number, t: number, out: AudioNode) {
     if (kind === TOM_LO || kind === TOM_MID || kind === TOM_HI) return this.tom(kind, t, out, 0.3);
     const ctx = this.ctx;

@@ -61,8 +61,22 @@ export const BEAT_FX = {
   guideBeats: 2,
   /** 링이 가장 클 때 배율 */
   guideScale: 3,
-  /** 곡 위치 빛줄기 불투명도 */
-  beamOpacity: 0.35,
+};
+
+/** 경로 안내 별: 봇이 곡에 맞춰 달린 길에 놓인다. 따라가면 다음 타일에 박자 맞춰 닿는다 */
+export const STAR = {
+  /** 곡이 이 박 수 지날 때마다 하나 */
+  everyBeats: 0.5,
+  /** 앞 별과 이보다 가까우면 놓지 않음 (m) */
+  minGap: 0.8,
+  /** 몸 발끝에서 별까지 높이 (m) */
+  height: 0.9,
+  /** 곡 위치보다 이 박 수 앞까지만 보인다(박마다 하나씩 나타남) */
+  showAheadBeats: 4,
+  /** 먹는 거리 (m) */
+  pickRadius: 0.8,
+  /** 먹으면 얻는 점수(놓쳐도 벌점 없음). 판마다 별이 150~220개라 실패선 밸런스를 흔들지 않게 작게 */
+  points: 1,
 };
 
 export const CAMERA = {

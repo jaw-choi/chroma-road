@@ -4,7 +4,8 @@ import { TRACKS, type TrackId } from "./music/types";
 import { loadSideMap, type SideMapInfo } from "./world/sideMap";
 import { Character } from "./actors/character";
 import { Effects } from "./fx/effects";
-import { MOVES } from "./data/balance";
+import { MOVES, STAR } from "./data/balance";
+import { playStage, type Star } from "./game/routeBot";
 import { BEAT_FX, CAMERA, COLOR_RULE, FAIL_LINE, PLAYER, PROGRESSION, SCORE, SCORE_MAP, STEP_DRUM } from "./data/balance";
 import { failLineAt, HAND_LABEL, ScoreKeeper } from "./game/scoring";
 import { buy, canBuy, colorWeights, loadSave, scoreRules, stonesFor, storeSave, upgradeCost, UPGRADES, type UpgradeId } from "./game/save";
@@ -119,24 +120,18 @@ let tilesWeightsKey = ""; // 지금 타일을 만든 스테이지와 가중치. 
 const goalBeam = new THREE.Mesh(new THREE.BoxGeometry(1, 14, 1), new THREE.MeshBasicMaterial({ color: 0xfff6c8, transparent: true, opacity: 0.45, depthWrite: false }));
 scene.add(goalBeam);
 
-// 타이밍 표시: (1) 곡 위치 빛줄기 — 곡이 지금 악보의 어디를 연주 중인지. 여기에 맞춰 가면 정박이다
-// (2) 다음 음 링 — 다음에 밟을 활성 색 타일 위에서 줄어들어, 그 음의 박에 타일 크기가 된다
-const songBeam = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 30), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: BEAT_FX.beamOpacity, depthWrite: false }));
+// 타이밍 표시: 다음 음 링 — 다음에 밟을 활성 색 타일 위에서 줄어들어, 그 음의 박에 타일 크기가 된다
 const guideRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-songBeam.renderOrder = guideRing.renderOrder = 10;
-scene.add(songBeam, guideRing);
+guideRing.renderOrder = 10;
+scene.add(guideRing);
 let guideShown = 0; // 검증용: 다음 음 링을 보인 프레임 수
 
-/** 곡 위치 빛줄기와 다음 음 링을 옮긴다 */
+/** 다음 음 링을 옮긴다 */
 function updateGuide() {
-  songBeam.visible = guideRing.visible = false;
+  guideRing.visible = false;
   if (!conductor || conductor.songBar < 0 || stage !== "play" || !activeColor) return;
-  const mpb = metersPerBeat(curStage().song);
   const beat = conductor.beat;
   const z = MAP.side.lane_z + 0.6; // 타일 앞쪽(카메라 쪽)
-  songBeam.visible = true;
-  songBeam.position.set(scoreStartX() + beat * mpb, (body?.y ?? MAP.spawn[1]) + 4, z);
-  (songBeam.material as THREE.MeshBasicMaterial).color.setHex(TILE_TINT[activeColor]);
   // 다음 음: 아직 점수를 안 받았고, 그 마디의 활성 색이고, 박이 아직 안 지난(반 박 여유) 첫 타일
   const B = PROGRESSION.beatsPerBar;
   let next: ScoreTile | null = null;
@@ -154,6 +149,65 @@ function updateGuide() {
   mat.color.setHex(TILE_TINT[next.color]);
   mat.opacity = 0.35 + 0.6 * (1 - k);
   guideShown++;
+}
+
+// 경로 안내 별: 봇(src/game/routeBot.ts)이 곡에 맞춰 이 코스를 달린 길에 반 박마다 하나. 곡 위치보다 1마디 앞까지만
+// 박에 맞춰 하나씩 나타나서, 따라가면 다음 타일에 박자 맞춰 닿는다. 먹으면 반짝 소리 + 작은 점수(놓쳐도 벌점 없음)
+let stars: Star[] = [];
+const starGot = new Set<number>();
+let starMesh: THREE.InstancedMesh | null = null;
+let starsShown = 0; // 검증용: 별이 하나라도 보인 프레임 수
+const starGeo = (() => {
+  const sh = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 0.18 : 0.42;
+    const a = Math.PI / 2 + (i * Math.PI) / 5;
+    if (i) sh.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    else sh.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  return new THREE.ShapeGeometry(sh);
+})();
+const starMat = new THREE.MeshBasicMaterial({ color: 0xffd84a, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+
+function rebuildStars() {
+  const { stars: s } = playStage(curStage(), { grid: laneGrid!, tiles, schedule: colorSchedule, startX: scoreStartX(), goalX: goalX() });
+  stars = s;
+  if (starMesh) scene.remove(starMesh);
+  starMesh = new THREE.InstancedMesh(starGeo, starMat, Math.max(1, stars.length));
+  starMesh.renderOrder = 9;
+  starMesh.frustumCulled = false;
+  scene.add(starMesh);
+}
+
+const starM = new THREE.Matrix4();
+const starQ = new THREE.Quaternion();
+const starS = new THREE.Vector3();
+const starP = new THREE.Vector3();
+const ZAXIS = new THREE.Vector3(0, 0, 1);
+function updateStars(timeSec: number) {
+  if (!starMesh) return;
+  const playing = !!conductor && conductor.songBar >= 0 && stage === "play";
+  const beat = playing ? conductor!.beat : -Infinity;
+  const z = MAP.side.lane_z + 0.6;
+  let shown = 0;
+  for (let i = 0; i < stars.length; i++) {
+    const st = stars[i];
+    // 나타나기: 곡 위치 + showAheadBeats에 닿으면 반 박 동안 커진다(살짝 튀어 오름)
+    const a = playing && !starGot.has(i) && st.x > (body?.x ?? 0) - 3 ? THREE.MathUtils.clamp((beat + STAR.showAheadBeats - st.beat) / 0.5, 0, 1) : 0;
+    if (a > 0 && body && Math.hypot(st.x - body.x, st.y - (body.y + PLAYER.height / 2)) < STAR.pickRadius) {
+      starGot.add(i);
+      keeper.bonus(STAR.points);
+      conductor!.hit((time, out) => conductor!.synth.chime(time, out), STEP_DRUM.gridPerBeat, STEP_DRUM.maxDelaySec);
+      fx.spawn("sparkle", new THREE.Vector3(st.x, st.y, z), 1, { dur: 0.4 });
+    }
+    const sc = starGot.has(i) ? 0 : a < 1 ? a * 1.25 : 1 + 0.12 * Math.sin(timeSec * 6 + i);
+    if (sc > 0) shown++;
+    starQ.setFromAxisAngle(ZAXIS, timeSec * 1.5 + i);
+    starM.compose(starP.set(st.x, st.y, z), starQ, starS.setScalar(Math.max(sc, 1e-4)));
+    starMesh.setMatrixAt(i, starM);
+  }
+  starMesh.instanceMatrix.needsUpdate = true;
+  if (shown) starsShown++;
 }
 
 /** 저장된 업그레이드의 색 가중치로 활성 색 순서와 타일 색을 (다시) 뽑는다 */
@@ -175,6 +229,7 @@ async function rebuildTiles() {
   }
   tileMeshes = m;
   scene.add(m.group);
+  rebuildStars();
 }
 
 let mapStatus = "맵 불러오는 중";
@@ -286,6 +341,7 @@ async function startRun() {
   await rebuildTiles();
   keeper = new ScoreKeeper(scoreRules(save));
   scored.clear();
+  starGot.clear();
   nextToResolve = 0;
   stage = "play";
   banner.textContent = "";
@@ -516,6 +572,7 @@ renderer.setAnimationLoop((now) => {
 
   updateActiveColor(now / 1000);
   updateGuide();
+  updateStars(now / 1000);
 
   if (player && body) {
     const canMove = stage !== "cleared"; // 클리어 연출 중에는 멈춘다
@@ -670,7 +727,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
     setTimeout(() => {
       clearInterval(probe);
       const rms = Math.sqrt(sumSq / count);
-      console.log("SELFTEST " + JSON.stringify({ loadMs, map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, stepNotes, autoMelody: conductor!.autoMelody, maxFlash: +maxFlash.toFixed(2), beatHud: !!hud.querySelector(".beats i.on"), guideShown, beamShown: songBeam.visible, score: keeper.score, combo: keeper.combo, breaks: keeper.breaks, perfects: keeper.perfects, failLine: +failLineNow().toFixed(1), failLineAfter: +failLineAt(FAIL_LINE.graceSec + 20, stageFail()).toFixed(1), stageId: curStage().id, tutorialStep, tip: tip.textContent, goalX: goalX(), maxTileEnd: Math.max(...tiles.map((t) => t.x0 + t.len)), pitTiles: tiles.filter((t) => t.overPit).length, pitTilesOff: tiles.filter((t) => t.overPit && t.color !== colorSchedule[Math.floor(t.beat / PROGRESSION.beatsPerBar) % COLOR_SCHEDULE_BARS]).length, stage, failures, fxSpawned: fx.spawned, popCount, mood, chordOn: conductor!.isLayerOn("chord"), moodSamples: [moodOf(100, 90, 0, 30), moodOf(200, 90, 0, 30), moodOf(200, 90, 10, 30), moodOf(0, 0, 0, 5), moodOf(100, 90, 10, 30)], hudDebug: hud.textContent.includes("충돌 격자"), hudColor: !!hud.querySelector(".chip"), songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+      console.log("SELFTEST " + JSON.stringify({ loadMs, map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, stepNotes, autoMelody: conductor!.autoMelody, maxFlash: +maxFlash.toFixed(2), beatHud: !!hud.querySelector(".beats i.on"), guideShown, starsTotal: stars.length, starsShown, starsGot: starGot.size, score: keeper.score, combo: keeper.combo, breaks: keeper.breaks, perfects: keeper.perfects, failLine: +failLineNow().toFixed(1), failLineAfter: +failLineAt(FAIL_LINE.graceSec + 20, stageFail()).toFixed(1), stageId: curStage().id, tutorialStep, tip: tip.textContent, goalX: goalX(), maxTileEnd: Math.max(...tiles.map((t) => t.x0 + t.len)), pitTiles: tiles.filter((t) => t.overPit).length, pitTilesOff: tiles.filter((t) => t.overPit && t.color !== colorSchedule[Math.floor(t.beat / PROGRESSION.beatsPerBar) % COLOR_SCHEDULE_BARS]).length, stage, failures, fxSpawned: fx.spawned, popCount, mood, chordOn: conductor!.isLayerOn("chord"), moodSamples: [moodOf(100, 90, 0, 30), moodOf(200, 90, 0, 30), moodOf(200, 90, 10, 30), moodOf(0, 0, 0, 5), moodOf(100, 90, 10, 30)], hudDebug: hud.textContent.includes("충돌 격자"), hudColor: !!hud.querySelector(".chip"), songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
       // 실패 경로: 실패선 시계를 60초 앞당겨 점수가 실패선 아래로 내려가게 하고, 재시작 뒤 상태를 남긴다.
       runStart -= 60;
       setTimeout(() => {

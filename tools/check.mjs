@@ -128,7 +128,8 @@ const checks = [
   ["마디마다 활성 색 타일 보장", r.barsMissingActive === 0, `없는 마디 ${r.barsMissingActive}개`],
   ["활성 색 타일을 밟아 드럼 울림(자동 플레이)", r.stepHits > 0, `stepHits=${r.stepHits}`],
   ["박자 시각화(활성 타일 박마다 번쩍, HUD 박자 점)", r.maxFlash > 1.3 && r.beatHud, `최대 밝기 ×${r.maxFlash}, 박자 점=${r.beatHud}`],
-  ["타이밍 표시(곡 위치 빛줄기, 다음 음 링)", r.beamShown && r.guideShown > 30, `빛줄기=${r.beamShown}, 링 표시 ${r.guideShown}프레임`],
+  ["타이밍 표시(다음 음 링)", r.guideShown > 30, `링 표시 ${r.guideShown}프레임`],
+  ["경로 안내 별(봇 경로에 반 박마다, 곡보다 1마디 앞까지 보임, 먹으면 점수)", r.starsTotal > 20 && r.starsShown > 30 && r.starsGot > 0, `별 ${r.starsTotal}개, 보인 프레임 ${r.starsShown}, 먹은 별 ${r.starsGot}`],
   ["멜로디는 밟아야 울림(자동 연주 꺼짐, 밟을 때마다 그 음)", r.autoMelody === false && r.stepNotes === r.stepHits && r.stepNotes > 0, `autoMelody=${r.autoMelody}, 음 ${r.stepNotes}/밟음 ${r.stepHits}`],
   // 시나리오: x≈15.5(곡 3박)까지 달린 뒤 멈춤 → 첫 두 마디는 연주, 셋째 마디(8박)부터 대기 루프
   ["앞으로 가면 곡 진행(첫 마디를 넘음)", r.songBeat > 4, `songBeat=${r.songBeat}`],
