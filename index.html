@@ -8,12 +8,18 @@
       html, body { margin: 0; height: 100%; background: #1d1b26; overflow: hidden; font-family: system-ui, "Malgun Gothic", sans-serif; color: #f3efe6; }
       #app canvas { display: block; }
       #start { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(20, 18, 28, 0.85); cursor: pointer; font-size: 22px; }
+      #banner { position: fixed; left: 0; right: 0; top: 38%; text-align: center; font-size: 26px; line-height: 1.6; white-space: pre; pointer-events: none; text-shadow: 0 2px 6px #000; }
+      #meter { position: fixed; right: 16px; top: 14px; width: 260px; height: 14px; background: rgba(0, 0, 0, 0.45); border-radius: 7px; overflow: hidden; }
+      #meter-score { height: 100%; width: 0; background: #6fd36a; }
+      #meter-fail { position: absolute; top: 0; bottom: 0; width: 3px; left: 0; background: #ff4a4a; }
       #hud { position: fixed; left: 16px; top: 12px; font-size: 15px; line-height: 1.6; white-space: pre; pointer-events: none; }
     </style>
   </head>
   <body>
     <div id="app"></div>
     <div id="hud"></div>
+    <div id="meter"><div id="meter-score"></div><div id="meter-fail"></div></div>
+    <div id="banner"></div>
     <div id="start">불러오는 중…</div>
     <script type="module" src="/src/main.ts"></script>
   </body>

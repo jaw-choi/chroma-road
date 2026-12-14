@@ -4,7 +4,8 @@ import { CANON } from "./music/canon";
 import { TRACKS, type TrackId } from "./music/types";
 import { loadSideMap, type SideMapInfo } from "./world/sideMap";
 import { Character } from "./actors/character";
-import { CAMERA, COLOR_RULE, PROGRESSION, SCORE_MAP, STEP_DRUM } from "./data/balance";
+import { CAMERA, COLOR_RULE, FAIL_LINE, PLAYER, PROGRESSION, SCORE, SCORE_MAP, STEP_DRUM } from "./data/balance";
+import { failLineAt, HAND_LABEL, ScoreKeeper } from "./game/scoring";
 import { buildScoreTiles, buildTileMeshes, TilePlatforms, type ScoreTile, type TileColor, type TileMeshes } from "./world/scoreTiles";
 import { makeColorSchedule } from "./game/colorSchedule";
 import { KICK, SNARE } from "./music/types";
@@ -21,6 +22,7 @@ import mapVoxelsUrl from "@pack/Maps/evermore_side/map_evermore_side_voxels.bin.
 // 캐논을 WebAudio로 연주한다. 멜로디 음마다 타일을 하나 깔고(높이 = 음높이, 색 = 확률표), 밟으면 박자 격자에 맞춰 드럼이 울린다.
 // 곡은 플레이어 위치로 진행된다: 멈추면 드럼·베이스 대기 루프, 앞서 가면 마디 경계에서 템포 기어(1.0/1.25/1.5배).
 // 마디마다 활성 색(가중치 랜덤) 하나만 밟을 수 있고, 마디 마지막 박에 다음 색이 깜빡여 예고한다.
+// 활성 색 타일을 밟으면 점수(콤보·족보·Perfect 배수), 놓치거나 떨어지면 벌점. 시간에 따라 오르는 실패선보다 낮아지면 처음부터.
 const MAP = mapJson as unknown as SideMapInfo;
 const TRACK_LABEL: Record<TrackId, string> = { bass: "베이스", chord: "화음", melody: "멜로디", drums: "드럼" };
 
@@ -67,6 +69,14 @@ const COLOR_LABEL: Record<TileColor, string> = { red: "빨강", yellow: "노랑"
 let activeColor: TileColor | null = null;
 let colorChanges = 0;
 let onGridHits = 0; // 격자에 0.03초 이내로 맞춘 착지 수
+let keeper = new ScoreKeeper();
+const scored = new Set<number>(); // 점수를 받은 타일(같은 타일을 거듭 밟아 점수를 벌지 못하게)
+let nextToResolve = 0; // 아직 지나치지 않은 첫 타일(tiles는 x 순서)
+let runStart = 0; // 이번 시도의 시작 시각(AudioContext 초). 실패선은 이때부터 오른다
+let stage: "play" | "failed" | "cleared" = "play";
+let failures = 0;
+let handText = "";
+let handUntil = 0;
 const gridReady = LaneGrid.load(mapVoxelsUrl, MAP.size_xyz, MAP.side.lane_z)
   .then((grid) => {
     tiles = buildScoreTiles(CANON, grid, SCORE_START_X, MAP.side.goal_x - SCORE_MAP.endMargin, colorSchedule, COLOR_RULE.weights);
@@ -117,6 +127,10 @@ resize();
 let conductor: Conductor | null = null;
 const fired = Object.fromEntries(TRACKS.map((t) => [t, 0])) as Record<TrackId, number>;
 const hud = document.getElementById("hud")!;
+const banner = document.getElementById("banner")!;
+const meterScore = document.getElementById("meter-score")!;
+const meterFail = document.getElementById("meter-fail")!;
+const runTime = () => (conductor ? conductor.ctx.currentTime - runStart : 0);
 
 // 리소스를 모두 불러온 뒤에만 시작할 수 있다. 위치 정보 없이 곡이 시작되면 첫 마디가 대기 루프로 흘러가기 때문.
 const startEl = document.getElementById("start")!;
@@ -130,7 +144,46 @@ async function begin() {
   startEl.remove();
   conductor = new Conductor();
   conductor.progressOf = () => (body ? (body.x - SCORE_START_X) / SCORE_MAP.metersPerBeat : -Infinity);
-  await conductor.start(CANON);
+  await startRun();
+}
+
+/** 시도 하나를 처음부터 시작한다(첫 시작과 실패 후 재시작 공용) */
+async function startRun() {
+  keeper = new ScoreKeeper();
+  scored.clear();
+  nextToResolve = 0;
+  stage = "play";
+  banner.textContent = "";
+  body!.teleport(MAP.spawn[0], MAP.spawn[1]);
+  await conductor!.start(CANON);
+  runStart = conductor!.ctx.currentTime;
+}
+
+/** 점수가 실패선 아래로 내려가면 실패 화면을 잠깐 보여 주고 곡과 위치를 처음부터 다시 시작한다 */
+function checkStage() {
+  if (!conductor || !body || stage !== "play") return;
+  if (body.x >= MAP.side.goal_x) {
+    stage = "cleared";
+    banner.textContent = `클리어!  점수 ${keeper.score}  ·  Perfect ${keeper.perfects}  ·  실수 ${keeper.breaks}`;
+    return;
+  }
+  const line = failLineAt(runTime());
+  if (keeper.score >= line) return;
+  stage = "failed";
+  failures++;
+  conductor.stop();
+  banner.textContent = `실패 — 점수 ${keeper.score}가 실패선 ${Math.ceil(line)} 아래로 내려갔다\n곡에 맞춰 활성 색 타일을 밟아 점수를 쌓자`;
+  setTimeout(startRun, FAIL_LINE.restartDelaySec * 1000);
+}
+
+/** 활성 색 타일을 밟지 않고 지나치면 놓친 것(벌점). 이미 밟은 타일과 지금 비활성인 색은 괜찮다 */
+function resolvePassedTiles() {
+  if (!body || stage !== "play") return;
+  const back = body.x - PLAYER.width / 2;
+  while (nextToResolve < tiles.length && tiles[nextToResolve].x0 + tiles[nextToResolve].len < back) {
+    const t = tiles[nextToResolve++];
+    if (!scored.has(t.id) && t.color === activeColor) keeper.breakCombo();
+  }
 }
 
 addEventListener("keydown", (e) => {
@@ -167,6 +220,7 @@ function barsMissingActive() {
 /** 타일 색에 따라 드럼을 울린다: 빨강 = 킥, 노랑 = 스네어, 파랑 = 그 음 높이의 탐(한 옥타브 아래) */
 function playStep(t: ScoreTile) {
   const c = conductor!;
+  const perfectOff = c.gridOffset(SCORE.perfectGridPerBeat);
   const off = c.hit(
     (time, out) => {
       if (t.color === "red") c.synth.drum(KICK, time, out);
@@ -178,6 +232,21 @@ function playStep(t: ScoreTile) {
   );
   stepHits++;
   if (off <= 0.03) onGridHits++;
+  if (stage !== "play" || scored.has(t.id)) return;
+  scored.add(t.id);
+  const r = keeper.land(t.color, perfectOff);
+  if (r.hand || r.perfect) {
+    handText = [r.hand ? HAND_LABEL[r.hand] : "", r.perfect ? "Perfect" : ""].filter(Boolean).join(" · ");
+    handUntil = performance.now() + 1200;
+  }
+}
+
+/** 점수 막대: 초록 = 내 점수, 빨간 선 = 실패선 */
+function updateMeter() {
+  const line = failLineAt(runTime());
+  const full = Math.max(200, keeper.score, line) * 1.25;
+  meterScore.style.width = `${(Math.max(0, keeper.score) / full) * 100}%`;
+  meterFail.style.left = `${(line / full) * 100}%`;
 }
 
 let last = performance.now();
@@ -189,7 +258,8 @@ renderer.setAnimationLoop((now) => {
     for (const n of conductor.drainDue()) fired[n.track]++;
     const beat = Math.max(0, conductor.beat);
     const layers = TRACKS.map((t, i) => `${i + 1} ${TRACK_LABEL[t]} ${conductor!.isLayerOn(t) ? "켜짐" : "꺼짐"}`).join("   ");
-    hud.textContent = `${CANON.title} — ${CANON.composer}  ·  ${CANON.bpm} BPM × ${conductor.gear}\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}${conductor.holding ? " · 대기 루프(앞으로 가면 곡이 진행)" : ""}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 이동 · Space/↑ 점프\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits}) · 활성 색 ${activeColor ? COLOR_LABEL[activeColor] : "-"}`;
+    hud.textContent = `${CANON.title} — ${CANON.composer}  ·  ${CANON.bpm} BPM × ${conductor.gear}\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}${conductor.holding ? " · 대기 루프(앞으로 가면 곡이 진행)" : ""}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 이동 · Space/↑ 점프\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits}) · 활성 색 ${activeColor ? COLOR_LABEL[activeColor] : "-"}\n점수 ${keeper.score} · 실패선 ${Math.ceil(failLineAt(runTime()))} · 콤보 ${keeper.combo} · 실수 ${keeper.breaks} · 실패 ${failures}회${now < handUntil ? `\n${handText}` : ""}`;
+    updateMeter();
   } else {
     hud.textContent = `${mapStatus} · ${gridStatus}`;
   }
@@ -211,7 +281,10 @@ renderer.setAnimationLoop((now) => {
     if (body.y < MAP.side.kill_y) {
       body.teleport(MAP.spawn[0], MAP.spawn[1]); // 체크포인트는 다음 단계
       respawns++;
+      if (stage === "play") keeper.breakCombo();
     }
+    resolvePassedTiles();
+    checkStage();
     maxY = Math.max(maxY, body.y);
     player.root.position.set(body.x, body.y, MAP.side.lane_z);
     player.root.rotation.y = body.facing > 0 ? FACE_RIGHT : -FACE_RIGHT;
@@ -268,7 +341,12 @@ if (new URLSearchParams(location.search).has("selftest")) {
     setTimeout(() => {
       clearInterval(probe);
       const rms = Math.sqrt(sumSq / count);
-      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, score: keeper.score, combo: keeper.combo, breaks: keeper.breaks, perfects: keeper.perfects, failLine: +failLineAt(runTime()).toFixed(1), failLineAfter: +failLineAt(FAIL_LINE.graceSec + 20).toFixed(1), stage, failures, songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+      // 실패 경로: 실패선 시계를 60초 앞당겨 점수가 실패선 아래로 내려가게 하고, 재시작 뒤 상태를 남긴다.
+      runStart -= 60;
+      setTimeout(() => {
+        console.log("SELFTEST_FAIL " + JSON.stringify({ failures, stage, score: keeper.score, breaks: keeper.breaks, x: +body!.x.toFixed(2), songBeat: +conductor!.beat.toFixed(2), state: conductor!.ctx.state }));
+      }, (FAIL_LINE.restartDelaySec + 0.8) * 1000);
     }, 6500);
   });
 }

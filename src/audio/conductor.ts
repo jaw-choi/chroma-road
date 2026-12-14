@@ -155,18 +155,29 @@ export class Conductor {
    */
   hit(play: (time: number, out: AudioNode) => void, gridPerBeat: number, maxDelay: number): number {
     const now = this.ctx.currentTime;
-    const s = this.slotAt(now);
-    if (!s) {
+    const g = this.grid(now, gridPerBeat);
+    if (!g) {
       play(now, this.master);
       return Infinity;
     }
+    const wait = g.next - now;
+    play(wait <= maxDelay ? g.next : now, this.master);
+    return Math.min(now - g.prev, wait);
+  }
+
+  /** 지금이 가장 가까운 박자 격자에서 몇 초 떨어져 있는지(정박 판정용). 곡 시작 전이면 Infinity */
+  gridOffset(gridPerBeat: number): number {
+    const now = this.ctx.currentTime;
+    const g = this.grid(now, gridPerBeat);
+    return g ? Math.min(now - g.prev, g.next - now) : Infinity;
+  }
+
+  private grid(now: number, gridPerBeat: number) {
+    const s = this.slotAt(now);
+    if (!s) return null;
     const step = s.spb / gridPerBeat;
     const k = (now - s.time) / step;
-    const prevGrid = s.time + Math.floor(k) * step;
-    const nextGrid = s.time + Math.ceil(k) * step;
-    const wait = nextGrid - now;
-    play(wait <= maxDelay ? nextGrid : now, this.master);
-    return Math.min(now - prevGrid, wait);
+    return { prev: s.time + Math.floor(k) * step, next: s.time + Math.ceil(k) * step };
   }
 
   /** 들리는 시각이 지난 음 이벤트를 꺼낸다. 게임 루프에서 매 프레임 호출. */
