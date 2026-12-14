@@ -1,0 +1,25 @@
+#!/bin/sh
+# 공개 저장소 보호: 회사 리소스, 빌드 결과, 대화 원본, 큰 파일, 이메일 주소가 커밋되지 않게 막는다.
+# 설치: git config core.hooksPath .githooks
+fail=0
+files=$(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACMR)
+
+for f in $files; do
+  case "$f" in
+    *리소스팩*|dist/*|docs/ai_log_raw/*|*.glb|*.webp|*.gz|*.mp4|*.jsonl|*.pdf)
+      echo "[pre-commit] 막음: $f (회사 리소스·빌드 결과·대화 원본·제출물은 커밋 금지)"; fail=1 ;;
+  esac
+  size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)
+  if [ "$size" -gt 1000000 ]; then
+    echo "[pre-commit] 막음: $f ($size bytes, 1MB 초과)"; fail=1
+  fi
+done
+
+# 새로 추가되는 줄의 이메일 주소(커밋 공동 저자용 noreply 주소는 허용)
+emails=$(git diff --cached -U0 -- . ':(exclude)package-lock.json' | grep '^+' | grep -v '^+++' \
+  | grep -oE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' | grep -v '^noreply@anthropic\.com$' | sort -u)
+if [ -n "$emails" ]; then
+  echo "[pre-commit] 막음: 이메일 주소가 들어 있음 → $emails"; fail=1
+fi
+
+[ $fail -eq 0 ] || { echo "[pre-commit] 커밋을 중단했습니다."; exit 1; }
