@@ -22,6 +22,10 @@ export interface PlayResult {
   landed: number;
   misses: number;
   perfects: number;
+  /** 밟은 순간 곡보다 평균 몇 박 앞섰는지(0에 가까울수록 밟는 음이 곡과 맞음) */
+  lead: number;
+  /** 위의 절댓값 평균(박) */
+  leadAbs: number;
   score: number;
   failLine: number;
   minMargin: number;
@@ -123,6 +127,7 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
   let lastProgressX = body.x, lastProgressT = 0, stuckAt: number | null = null;
   let plan: Plan | null = null;
   let frame = 0;
+  const lead: number[] = []; // 밟은 타일의 악보 박 − 밟은 순간 곡의 박(+면 플레이어가 곡보다 앞섬)
   let lastSafeX = MAP.spawn[0];
   const moves = { bounce: 0, dash: 0, wall: 0 };
   let lastGround = body.x, lastOn = "";
@@ -190,6 +195,8 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
       const k = (t - slot.time) / step;
       keeper.land(s.color, Math.min(k - Math.floor(k), Math.ceil(k) - k) * step);
       landed++;
+      const songBeat = slot.hold ? (slot.songBar + 1) * B : slot.songBar * B + Math.min(B, (t - slot.time) / slot.spb);
+      lead.push(s.beat - songBeat);
     }
     if (body.y < MAP.side.kill_y) {
       if (process.env.DBG) console.log(`  떨어진 곳 x=${body.x.toFixed(1)}, 마지막 착지 x=${lastGround.toFixed(1)} (${lastOn})`);
@@ -219,6 +226,8 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
     stage: stage.id, tiles: tiles.length, cleared: body.x >= goalX, time: +t.toFixed(1), x: +body.x.toFixed(1), falls, landed,
     misses: keeper.breaks - falls, perfects: keeper.perfects, score: keeper.score, failLine: Math.round(failLineAt(t, F)),
     minMargin: Math.round(minMargin), failedAt, heldBars, stuckAt,
+    lead: +(lead.reduce((a, b) => a + b, 0) / Math.max(1, lead.length)).toFixed(1),
+    leadAbs: +(lead.reduce((a, b) => a + Math.abs(b), 0) / Math.max(1, lead.length)).toFixed(1),
     bounce: moves.bounce, dash: moves.dash, wall: moves.wall, pillars: tiles.filter((x) => x.pillar).length,
   };
 }
