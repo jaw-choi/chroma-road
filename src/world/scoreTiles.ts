@@ -84,7 +84,7 @@ export class TilePlatforms {
   /** 지금 밟을 수 있는 색. null이면 모든 색(음악 시작 전) */
   active: TileColor | null = null;
 
-  constructor(readonly tiles: ScoreTile[]) {}
+  constructor(public tiles: ScoreTile[]) {}
 
   /** 발이 fromY → toY로 내려오는 동안 [minX, maxX] 구간에서 밟히는 가장 높은 타일 */
   landing(minX: number, maxX: number, fromY: number, toY: number): ScoreTile | null {

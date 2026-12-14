@@ -1,6 +1,6 @@
 // npm run check — 빌드된 dist/index.html을 "네트워크 없는 크롬 + file://"로 실제 실행해 검사한다.
 // 1) ?selftest로 열어 콘솔의 SELFTEST 결과와 오류를 확인  2) 스크린샷을 dist/check.png에 저장
-// npm run check -- --snap <이름> : 통과하면 스크린샷을 docs/progress/img/<날짜-시각>_<이름>.png로 남긴다(진행 기록용).
+// npm run check -- --snap <이름> [--snap-at <ms>] : 통과하면 스크린샷을 docs/progress/img/<날짜-시각>_<이름>.png로 남긴다(진행 기록용).
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,13 +52,15 @@ function fail(msg) {
 }
 
 // 1) 실제 시간으로 실행(오디오 시계가 흘러야 하므로 가상 시간을 쓰지 않음)
-const log = await runChrome(["--enable-logging=stderr", "--v=0", "--remote-debugging-port=0"], 12000);
+const log = await runChrome(["--enable-logging=stderr", "--v=0", "--remote-debugging-port=0"], 14000);
 const errors = log.split("\n").filter((l) => /Uncaught|:ERROR:CONSOLE/.test(l));
 const m = log.match(/SELFTEST (\{.*\})/);
 if (!m) fail("SELFTEST 결과가 없습니다.\n" + errors.join("\n"));
 const r = JSON.parse(m[1]);
 const mf = log.match(/SELFTEST_FAIL (\{.*\})/);
 const rf = mf ? JSON.parse(mf[1]) : {};
+const ms = log.match(/SELFTEST_SHOP (\{.*\})/);
+const rs = ms ? JSON.parse(ms[1]) : {};
 
 const checks = [
   ["오류 없음", errors.length === 0, errors.join(" | ")],
@@ -82,6 +84,9 @@ const checks = [
   ["활성 색 타일을 밟으면 점수", r.score > 0 && r.combo > 0, `score=${r.score}, combo=${r.combo}, perfects=${r.perfects}, breaks=${r.breaks}`],
   ["유예 시간엔 실패선 0, 이후엔 오름", r.failLine === 0 && r.failLineAfter > 0, `failLine=${r.failLine}, 유예+20초=${r.failLineAfter}`],
   ["유예 시간 안에 실패하지 않음", r.stage === "play" && r.failures === 0, `stage=${r.stage}, failures=${r.failures}`],
+  ["클리어하면 결과 화면과 공명석", rs.panelShown === true && rs.gained > 0, ms ? `panel=${rs.panelShown}, 공명석 +${rs.gained}` : "SELFTEST_SHOP 없음"],
+  ["상점 구매가 저장됨(localStorage)", rs.storedRed === 1 && rs.storedStones === rs.afterBuy && rs.afterBuy < rs.gained, `빨강 Lv=${rs.storedRed}, 공명석 ${rs.gained}→${rs.afterBuy}, 저장 ${rs.storedStones}`],
+  ["다시 하기: 빨강 타일 늘고 활성 색 보장 유지", rs.stage === "play" && rs.panelHidden && rs.colorsAfter?.[0] > rs.colorsBefore?.[0] && rs.barsMissingActive === 0, `빨/노/파 ${rs.colorsBefore}→${rs.colorsAfter}, 누락 마디 ${rs.barsMissingActive}`],
   ["실패선 아래면 실패 후 처음부터 재시작", rf.failures === 1 && rf.stage === "play" && rf.score === 0 && rf.breaks === 0 && rf.x < 10 && rf.songBeat < 4, mf ? `failures=${rf.failures}, stage=${rf.stage}, score=${rf.score}, x=${rf.x}, songBeat=${rf.songBeat}` : "SELFTEST_FAIL 없음"],
   ["오디오 실행 중", r.state === "running", r.state],
   ["음 이벤트 발생", Object.values(r.fired).every((n) => n > 0), JSON.stringify(r.fired)],
@@ -96,7 +101,10 @@ for (const [name, pass, detail] of checks) {
 
 // 2) 스크린샷(가상 시간으로 빨리 감기, 오른쪽 이동 중인 장면)
 const shot = resolve("dist/check.png");
-await runChrome(["--virtual-time-budget=1300", "--window-size=1280,720", `--screenshot=${shot}`], 30000);
+// --snap-at <ms>: selftest 시나리오의 다른 시점을 찍고 싶을 때(예: 10300 = 클리어 결과 화면)
+const atIdx = process.argv.indexOf("--snap-at");
+const budget = atIdx > 0 ? Number(process.argv[atIdx + 1]) : 1300;
+await runChrome([`--virtual-time-budget=${budget}`, "--window-size=1280,720", `--screenshot=${shot}`], 30000);
 console.log(existsSync(shot) ? `✓ 스크린샷  (${shot})` : "✗ 스크린샷 실패");
 
 if (!ok) fail("검사 실패");

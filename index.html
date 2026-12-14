@@ -12,6 +12,13 @@
       #meter { position: fixed; right: 16px; top: 14px; width: 260px; height: 14px; background: rgba(0, 0, 0, 0.45); border-radius: 7px; overflow: hidden; }
       #meter-score { height: 100%; width: 0; background: #6fd36a; }
       #meter-fail { position: absolute; top: 0; bottom: 0; width: 3px; left: 0; background: #ff4a4a; }
+      #panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 520px; padding: 20px 26px; background: rgba(20, 18, 28, 0.92); border-radius: 12px; line-height: 1.6; }
+      #panel h2 { margin: 0 0 8px; }
+      #panel .shop { display: grid; gap: 6px; margin: 12px 0; }
+      #panel button { font: inherit; padding: 8px 12px; border: 0; border-radius: 8px; background: #3b3650; color: #f3efe6; text-align: left; cursor: pointer; }
+      #panel button:disabled { opacity: 0.4; cursor: default; }
+      #panel button small { float: right; opacity: 0.8; }
+      #panel #retry { width: 100%; text-align: center; background: #6fd36a; color: #1d1b26; font-weight: bold; }
       #hud { position: fixed; left: 16px; top: 12px; font-size: 15px; line-height: 1.6; white-space: pre; pointer-events: none; }
     </style>
   </head>
@@ -20,6 +27,7 @@
     <div id="hud"></div>
     <div id="meter"><div id="meter-score"></div><div id="meter-fail"></div></div>
     <div id="banner"></div>
+    <div id="panel" hidden></div>
     <div id="start">불러오는 중…</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
