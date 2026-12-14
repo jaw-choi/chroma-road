@@ -8,7 +8,7 @@ import { MOVES } from "./data/balance";
 import { CAMERA, COLOR_RULE, FAIL_LINE, PLAYER, PROGRESSION, SCORE, SCORE_MAP, STEP_DRUM } from "./data/balance";
 import { failLineAt, HAND_LABEL, ScoreKeeper } from "./game/scoring";
 import { buy, canBuy, colorWeights, loadSave, scoreRules, stonesFor, storeSave, upgradeCost, UPGRADES, type UpgradeId } from "./game/save";
-import { ENCORE, RESPAWN_BACK, RESULT_DELAY_SEC, SHOP } from "./data/balance";
+import { ENCORE, RESPAWN_BACK, RESULT_DELAY_SEC, SHOP, TEST_MODE_DEFAULT } from "./data/balance";
 import { ENCORES, STAGES } from "./game/stages";
 import { advanceTutorial, MOVE_TIPS, TUTORIAL_STEPS } from "./game/tutorial";
 import { moodOf, type Mood } from "./game/mood";
@@ -62,6 +62,7 @@ const TILE_TINT: Record<TileColor, number> = { red: 0xff8a7a, yellow: 0xffe27a, 
 const hitTime = (name: string) => witchAnims.animations.find((a) => a.name === name)?.hit_time_sec ?? 0;
 const clipSec = (name: string) => witchAnims.animations.find((a) => a.name === name)?.duration_sec ?? 0;
 let celebrated = false;
+let lastSafeX = MAP.spawn[0]; // 마지막으로 지면(타일 아님)에 서 있던 x. 구덩이 목록 밖에서 떨어지면 여기서 다시 시작
 const moveCount = { bounce: 0, dash: 0, wall: 0 }; // 검증용: 색 동작을 쓴 횟수 // 클리어 연출(주문 → 엄지)을 엄지까지 넘겼는지
 
 const FACE_RIGHT = MAP.spawn[3]; // 맵 json의 시작 방향(+x를 봄)
@@ -198,8 +199,10 @@ const meterFail = document.getElementById("meter-fail")!;
 const panel = document.getElementById("panel")!;
 const tip = document.getElementById("tip")!;
 const debugHud = new URLSearchParams(location.search).has("debug");
-/** 테스트 모드(?test): 실패선이 0이라 실패하지 않는다. 골까지 가기만 하면 클리어(스테이지·동작 확인용) */
-const testMode = new URLSearchParams(location.search).has("test");
+/** 테스트 모드: 실패선이 0이라 실패하지 않는다. 골까지 가기만 하면 클리어(스테이지·동작 확인용).
+ * ?test로 켜고, 개발 중엔 기본으로 켜져 있다(TEST_MODE_DEFAULT). ?real이나 자가 검사(?selftest)는 실제 규칙 */
+const query = new URLSearchParams(location.search);
+const testMode = query.has("test") || (TEST_MODE_DEFAULT && !query.has("real") && !query.has("selftest"));
 let popCount = 0; // 검증용: 띄운 점수 팝업 수
 
 /** 플레이어 머리 위에 떠올랐다 사라지는 글자(점수, Perfect, 족보, 실수) */
@@ -249,6 +252,7 @@ async function startRun() {
   tutorialStep = 0;
   falls = 0;
   celebrated = false;
+  lastSafeX = MAP.spawn[0];
   mood = "danger"; // 다음 줄이 화음을 반드시 다시 켜게
   setMood("normal");
   player?.release();
@@ -504,13 +508,14 @@ renderer.setAnimationLoop((now) => {
     if (body.y < MAP.side.kill_y) {
       // 빠진 구덩이 바로 앞에서 다시 시작(맵 json의 구덩이 목록)
       const pit = MAP.side.pits.find(([a, b]) => body!.x >= a - 1 && body!.x <= b + 1);
-      const rx = pit ? pit[0] - RESPAWN_BACK : MAP.spawn[0];
+      const rx = pit ? pit[0] - RESPAWN_BACK : lastSafeX; // 목록에 없는 곳이면 마지막으로 서 있던 지면(처음으로 돌려보내지 않음)
       body.teleport(rx, laneGrid?.groundTop(Math.floor(rx)) ?? MAP.spawn[1]);
       fx.spawn("death_poof", new THREE.Vector3(body.x, body.y + 0.9, MAP.side.lane_z), 2);
       respawns++;
       falls++;
       if (stage === "play") popup(`추락 −${keeper.breakCombo()}`, "miss");
     }
+    if (body.grounded && !body.standingOn && laneGrid?.groundTop(Math.floor(body.x)) !== null) lastSafeX = body.x;
     resolvePassedTiles();
     checkStage();
     if (stage === "play" && conductor) setMood(moodOf(keeper.score, failLineNow(), keeper.combo, testMode ? 0 : runTime())); // 테스트 모드는 위험 없음(유예 시간 취급)

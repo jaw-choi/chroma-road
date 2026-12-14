@@ -1,6 +1,12 @@
 // 제출물 모으기: 검사를 통과한 빌드와 AI 기록 MD, 기획안 PDF를 submit/에 모은다(영상은 직접 녹화해 넣는다).
 // 실행: npm run submit  (check → ailog → plan:pdf → 이 스크립트)
-import { copyFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+
+// 개발용 테스트 모드가 켜진 채로 제출하지 않게 막는다
+if (/TEST_MODE_DEFAULT = true/.test(readFileSync("src/data/balance.ts", "utf8"))) {
+  console.error("✗ src/data/balance.ts의 TEST_MODE_DEFAULT가 true입니다. 제출 전에 false로 바꾸고 다시 빌드하세요.");
+  process.exit(1);
+}
 
 copyFileSync("dist/index.html", "submit/크로마로드.html");
 const want = ["크로마로드.html", "AI_과정_기록.md", "기획안.pdf"];

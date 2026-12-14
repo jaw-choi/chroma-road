@@ -123,6 +123,7 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
   let lastProgressX = body.x, lastProgressT = 0, stuckAt: number | null = null;
   let plan: Plan | null = null;
   let frame = 0;
+  let lastSafeX = MAP.spawn[0];
   const moves = { bounce: 0, dash: 0, wall: 0 };
   let lastGround = body.x, lastOn = "";
   let airTarget: number | null = null;
@@ -180,6 +181,7 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
     if (body.justWallJumped) moves.wall++;
     if (plan && (reached(body, plan.s) || plan.i >= plan.max || (body.justLanded && body.standingOn?.id !== plan.s.id))) plan = null;
 
+    if (body.grounded && !body.standingOn) lastSafeX = body.x;
     if (body.justLanded) { lastGround = body.x; lastOn = body.standingOn ? `타일 x${body.standingOn.x0}+${body.standingOn.len} y${body.standingOn.y}` : `지면 y${body.y}`; }
     if (body.hitTile && !scored.has(body.hitTile.id)) {
       const s = body.hitTile;
@@ -192,7 +194,7 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
     if (body.y < MAP.side.kill_y) {
       if (process.env.DBG) console.log(`  떨어진 곳 x=${body.x.toFixed(1)}, 마지막 착지 x=${lastGround.toFixed(1)} (${lastOn})`);
       const pit = MAP.side.pits.find(([a, b]) => body.x >= a - 1 && body.x <= b + 1);
-      const rx = pit ? pit[0] - RESPAWN_BACK : MAP.spawn[0];
+      const rx = pit ? pit[0] - RESPAWN_BACK : lastSafeX; // 게임과 같은 규칙
       body.teleport(rx, grid.groundTop(Math.floor(rx)) ?? MAP.spawn[1]);
       falls++;
       keeper.breakCombo();

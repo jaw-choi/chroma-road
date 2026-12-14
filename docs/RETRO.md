@@ -49,6 +49,7 @@
 
 ## 6. 남은 일 (마감 전)
 
+- [ ] **`src/data/balance.ts`의 `TEST_MODE_DEFAULT`를 false로** (개발 중 기본 테스트 모드, `npm run submit`이 막아 줌)
 - [ ] 색 동작 손맛 수치를 사람 테스트로 조정
 - [ ] 플레이 영상 5분 녹화 (`docs/VIDEO.md` 체크리스트)
 - [ ] AI 과정 기록 MD 최종본(마지막 대화까지 포함해 `npm run ailog` 다시 실행)
