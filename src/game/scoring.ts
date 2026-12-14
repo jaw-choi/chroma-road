@@ -46,12 +46,15 @@ export class ScoreKeeper {
   }
 
   /** 활성 색 타일을 놓치거나 죽으면 콤보가 깎이고 손패가 사라지고 벌점을 받는다(지면을 밟는 것은 괜찮다) */
-  breakCombo() {
+  /** 깎인 점수를 돌려준다 */
+  breakCombo(): number {
     this.combo = Math.floor(this.combo * this.S.missComboKeep);
     // 벌점 = 고정분 + 지금 점수의 일정 비율(곡마다 점수 규모가 달라도 실수의 무게가 같게). 점수의 missMaxShare를 넘지 않는다(초반 실수는 가볍게)
-    this.score -= Math.min(this.S.missPenalty + Math.floor(this.score * this.S.missShare), Math.floor(this.score * this.S.missMaxShare));
+    const penalty = Math.min(this.S.missPenalty + Math.floor(this.score * this.S.missShare), Math.floor(this.score * this.S.missMaxShare));
+    this.score -= penalty;
     this.run = [];
     this.breaks++;
+    return penalty;
   }
 
   private detectHand(perfect: boolean): HandName | null {

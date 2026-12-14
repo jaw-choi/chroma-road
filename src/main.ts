@@ -103,8 +103,6 @@ let nextToResolve = 0; // 아직 지나치지 않은 첫 타일(tiles는 x 순�
 let runStart = 0; // 이번 시도의 시작 시각(AudioContext 초). 실패선은 이때부터 오른다
 let stage: "play" | "failed" | "cleared" = "play";
 let failures = 0;
-let handText = "";
-let handUntil = 0;
 let laneGrid: LaneGrid | null = null;
 let tilesWeightsKey = ""; // 지금 타일을 만든 스테이지와 가중치. 바뀌면 다시 만든다
 
@@ -192,6 +190,23 @@ const meterScore = document.getElementById("meter-score")!;
 const meterFail = document.getElementById("meter-fail")!;
 const panel = document.getElementById("panel")!;
 const tip = document.getElementById("tip")!;
+const debugHud = new URLSearchParams(location.search).has("debug");
+let popCount = 0; // 검증용: 띄운 점수 팝업 수
+
+/** 플레이어 머리 위에 떠올랐다 사라지는 글자(점수, Perfect, 족보, 실수) */
+function popup(text: string, cls: string) {
+  if (!body) return;
+  const p = new THREE.Vector3(body.x, body.y + 2.2, MAP.side.lane_z).project(camera);
+  const el = document.createElement("div");
+  el.className = `pop ${cls}`;
+  el.textContent = text;
+  el.style.left = `${((p.x + 1) / 2) * innerWidth}px`;
+  el.style.top = `${((1 - p.y) / 2) * innerHeight}px`;
+  el.addEventListener("animationend", () => el.remove());
+  document.body.appendChild(el);
+  popCount++;
+}
+
 const runTime = () => (conductor ? conductor.ctx.currentTime - runStart : 0);
 const failLineNow = () => failLineAt(runTime(), stageFail());
 
@@ -310,7 +325,7 @@ function resolvePassedTiles() {
   const back = body.x - PLAYER.width / 2;
   while (nextToResolve < tiles.length && tiles[nextToResolve].x0 + tiles[nextToResolve].len < back) {
     const t = tiles[nextToResolve++];
-    if (!scored.has(t.id) && t.color === activeColor) keeper.breakCombo();
+    if (!scored.has(t.id) && t.color === activeColor) popup(`놓침 −${keeper.breakCombo()}`, "miss");
   }
 }
 
@@ -379,10 +394,9 @@ function playStep(t: ScoreTile) {
   fx.spawn("hit_spark", new THREE.Vector3(b.x, b.y + 0.2, z), 1.2, { tint: TILE_TINT[t.color] });
   if (r.perfect) fx.spawn("sparkle", new THREE.Vector3(b.x, b.y + 0.9, z), 1.6, { dur: 0.6 });
   if (r.hand) fx.spawn("level_up", new THREE.Vector3(b.x, b.y + 0.9, z), 2.4);
-  if (r.hand || r.perfect) {
-    handText = [r.hand ? HAND_LABEL[r.hand] : "", r.perfect ? "Perfect" : ""].filter(Boolean).join(" · ");
-    handUntil = performance.now() + 1200;
-  }
+  popup(`+${r.points}`, `pts ${t.color}`);
+  if (r.perfect) popup("Perfect", "perfect");
+  if (r.hand) popup(HAND_LABEL[r.hand], "hand");
 }
 
 /** 점수 막대: 초록 = 내 점수, 빨간 선 = 실패선 */
@@ -402,10 +416,16 @@ renderer.setAnimationLoop((now) => {
     for (const n of conductor.drainDue()) fired[n.track]++;
     const beat = Math.max(0, conductor.beat);
     const layers = TRACKS.map((t, i) => `${i + 1} ${TRACK_LABEL[t]} ${conductor!.isLayerOn(t) ? "켜짐" : "꺼짐"}`).join("   ");
-    hud.textContent = `${curStage().title} · ${curStage().song.title} — ${curStage().song.composer}  ·  ${curStage().song.bpm} BPM × ${conductor.gear}\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}${conductor.holding ? " · 대기 루프(앞으로 가면 곡이 진행)" : ""}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 이동 · Space/↑ 점프\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits}) · 활성 색 ${activeColor ? COLOR_LABEL[activeColor] : "-"}\n점수 ${keeper.score} · 실패선 ${Math.ceil(failLineNow())} · 콤보 ${keeper.combo} · 실수 ${keeper.breaks} · 실패 ${failures}회 · 공명석 ${save.stones}${now < handUntil ? `\n${handText}` : ""}`;
+    const st = curStage();
+    const chip = activeColor ? `<span class="chip ${activeColor}">${COLOR_LABEL[activeColor]}</span>` : "-";
+    const debug = debugHud
+      ? `<pre>마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1} · ${st.song.bpm} BPM × ${conductor.gear}\n${layers}\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits})\n실수 ${keeper.breaks} · 실패 ${failures}회 · 이펙트 ${fx.active}개</pre>`
+      : "";
+    hud.innerHTML = `<b>${st.title}</b> · ${st.song.title} — ${st.song.composer}${conductor.gear !== 1 ? ` · 템포 ×${conductor.gear}` : ""}<br>지금 색 ${chip} · 점수 <b>${keeper.score}</b> · 콤보 ${keeper.combo} · 실패선 ${Math.ceil(failLineNow())} · 공명석 ${save.stones}<br><small>←→ 이동 · Space/↑ 점프 · 1~4 악기 켜기/끄기${conductor.holding ? " · 대기 중: 앞으로 가면 곡이 이어집니다" : ""}</small>${debug}`;
+    hud.hidden = !panel.hidden; // 결과 화면과 겹치지 않게
     updateMeter();
   } else {
-    hud.textContent = `${mapStatus} · ${gridStatus}`;
+    hud.textContent = debugHud ? `${mapStatus} · ${gridStatus}` : "";
   }
 
   updateActiveColor(now / 1000);
@@ -446,7 +466,7 @@ renderer.setAnimationLoop((now) => {
       fx.spawn("death_poof", new THREE.Vector3(body.x, body.y + 0.9, MAP.side.lane_z), 2);
       respawns++;
       falls++;
-      if (stage === "play") keeper.breakCombo();
+      if (stage === "play") popup(`추락 −${keeper.breakCombo()}`, "miss");
     }
     resolvePassedTiles();
     checkStage();
@@ -523,7 +543,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
     setTimeout(() => {
       clearInterval(probe);
       const rms = Math.sqrt(sumSq / count);
-      console.log("SELFTEST " + JSON.stringify({ loadMs, map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, score: keeper.score, combo: keeper.combo, breaks: keeper.breaks, perfects: keeper.perfects, failLine: +failLineNow().toFixed(1), failLineAfter: +failLineAt(FAIL_LINE.graceSec + 20, stageFail()).toFixed(1), stageId: curStage().id, tutorialStep, tip: tip.textContent, goalX: goalX(), maxTileEnd: Math.max(...tiles.map((t) => t.x0 + t.len)), pitTiles: tiles.filter((t) => t.overPit).length, pitTilesOff: tiles.filter((t) => t.overPit && t.color !== colorSchedule[Math.floor(t.beat / PROGRESSION.beatsPerBar) % COLOR_SCHEDULE_BARS]).length, stage, failures, fxSpawned: fx.spawned, songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+      console.log("SELFTEST " + JSON.stringify({ loadMs, map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, score: keeper.score, combo: keeper.combo, breaks: keeper.breaks, perfects: keeper.perfects, failLine: +failLineNow().toFixed(1), failLineAfter: +failLineAt(FAIL_LINE.graceSec + 20, stageFail()).toFixed(1), stageId: curStage().id, tutorialStep, tip: tip.textContent, goalX: goalX(), maxTileEnd: Math.max(...tiles.map((t) => t.x0 + t.len)), pitTiles: tiles.filter((t) => t.overPit).length, pitTilesOff: tiles.filter((t) => t.overPit && t.color !== colorSchedule[Math.floor(t.beat / PROGRESSION.beatsPerBar) % COLOR_SCHEDULE_BARS]).length, stage, failures, fxSpawned: fx.spawned, popCount, hudDebug: hud.textContent.includes("충돌 격자"), hudColor: !!hud.querySelector(".chip"), songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
       // 실패 경로: 실패선 시계를 60초 앞당겨 점수가 실패선 아래로 내려가게 하고, 재시작 뒤 상태를 남긴다.
       runStart -= 60;
       setTimeout(() => {

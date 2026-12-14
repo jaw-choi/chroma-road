@@ -147,6 +147,8 @@ const checks = [
   ["점프·착지 이펙트(팩 VFX 시트)", r.fxSpawned >= r.stepHits + 1, `이펙트 ${r.fxSpawned}개, 밟은 타일 ${r.stepHits}`],
   // 클리어 연출: witch_cast_a의 fx_events(손 빛 → 타격 시점 마법탄 → 끝에서 폭발) 3개, 이어서 엄지
   ["클리어 연출(주문 이펙트 3개 → 엄지 동작)", re.fxClear >= 3 && re.celebrated === true, me ? `이펙트 ${re.fxClear}개, 엄지=${re.celebrated}` : "SELFTEST_ENCORE 없음"],
+  ["점수 팝업(밟은 타일마다 +점수)", r.popCount >= r.stepHits && r.stepHits > 0, `팝업 ${r.popCount}개, 밟은 타일 ${r.stepHits}`],
+  ["HUD: 지금 색 표시, 디버그 정보는 ?debug에서만", r.hudColor === true && r.hudDebug === false, `색 칩=${r.hudColor}, 디버그=${r.hudDebug}`],
   ["오디오 실행 중", r.state === "running", r.state],
   ["음 이벤트 발생", Object.values(r.fired).every((n) => n > 0), JSON.stringify(r.fired)],
   ["소리 남", r.rms > 0.01, `rms=${r.rms}`],
