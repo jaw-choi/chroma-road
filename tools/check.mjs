@@ -155,13 +155,13 @@ for (const [name, pass, detail] of checks) {
 }
 
 // 1-2) 플레이 봇(Node): 모든 스테이지를 음악에 맞춰 끝까지, 실패선 위로 통과하는지
-const play = spawnSync("npm", ["run", "play", "--silent"], { encoding: "utf8", shell: true });
+const play = spawnSync("npm run play --silent", { encoding: "utf8", shell: true });
 const playLast = (play.stdout || "").trim().split("\n").pop();
 console.log(`${play.status === 0 ? "✓" : "✗"} 플레이 봇 전 스테이지 통과  (${play.status === 0 ? playLast : (play.stdout + play.stderr).slice(-800)})`);
 ok &&= play.status === 0;
 
 // 1-3) 밸런스 시뮬레이터: 스테이지별 실패선이 목표 통과율(실수 2번 ≥85%, 4번 ≤20%) 안인지
-const sim = spawnSync("npm", ["run", "sim", "--silent"], { encoding: "utf8", shell: true });
+const sim = spawnSync("npm run sim --silent", { encoding: "utf8", shell: true });
 const simLines = (sim.stdout || "").trim().split("\n");
 console.log(`${sim.status === 0 ? "✓" : "✗"} 실패선 밸런스(시뮬레이터)  (${sim.status === 0 ? simLines.filter((l) => /배율/.test(l)).map((l) => l.split("|")[1]?.trim()).join(" / ") : (sim.stdout + sim.stderr).slice(-800)})`);
 ok &&= sim.status === 0;
