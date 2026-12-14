@@ -48,7 +48,7 @@ export class ScoreKeeper {
   /** 활성 색 타일을 놓치거나 죽으면 콤보가 깎이고 손패가 사라지고 벌점을 받는다(지면을 밟는 것은 괜찮다) */
   breakCombo() {
     this.combo = Math.floor(this.combo * this.S.missComboKeep);
-    this.score = Math.max(0, this.score - this.S.missPenalty); // 0 밑으로는 안 내려감(초반 실수는 가볍게)
+    this.score -= Math.min(this.S.missPenalty, Math.floor(this.score * this.S.missMaxShare)); // 초반(점수가 적을 때) 실수는 가볍게
     this.run = [];
     this.breaks++;
   }
