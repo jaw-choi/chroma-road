@@ -29,7 +29,7 @@ export interface ScoreTile {
  * 악보를 맵 위에 펼친다. 멜로디 음 하나 = 타일 하나(앞 타일과 빈칸이 없을 만큼 빠른 음은 건너뜀): x = 박 위치, 높이 = 음높이(지면 위 0 ~ heightLevels-1칸),
  * 색 = 확률표(weights)에서 뽑음(상점에서 확률을 바꾸면 그 색 타일이 늘어난다).
  * 보장 규칙: 마디마다 그 마디의 활성 색(barColors) 타일이 최소 하나 있다. 없으면 그 마디 첫 타일을 활성 색으로 바꾼다.
- * 높이는 타일 구간의 가장 높은 지면 기준이라 지형에 묻히지 않고, 구덩이 위에서는 직전 지면 높이를 이어 써서 다리가 된다.
+ * 높이는 타일 구간의 가장 높은 지면 기준이라 지형에 묻히지 않고, 구덩이 위에서는 바로 왼쪽 지면 높이를 써서 다리가 된다.
  * 다리 규칙: 구덩이 위 타일은 모두 그 마디의 활성 색이다. 음악과 함께 가면 건널 수 있고, 앞질러 달리면 색이 안 맞아 떨어진다.
  */
 /** 곡의 1박 거리(m) */
@@ -65,7 +65,14 @@ export function buildScoreTiles(
       let ground = -Infinity;
       for (let x = x0; x < x0 + len; x++) ground = Math.max(ground, grid.groundTop(x) ?? -Infinity);
       const overPit = ground === -Infinity;
-      if (overPit) ground = lastGround; // 구덩이 위
+      if (overPit) {
+        // 구덩이 위: 뛰어오르는 곳인 바로 왼쪽 지면 높이를 기준으로 한다(없으면 직전 높이)
+        ground = lastGround;
+        for (let x = x0 - 1; x >= x0 - 6; x--) {
+          const g = grid.groundTop(x);
+          if (g !== null) { ground = g; break; }
+        }
+      }
       lastGround = ground;
 
       const beat = loop * song.loopBeats + n.beat;

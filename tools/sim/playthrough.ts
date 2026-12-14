@@ -1,20 +1,16 @@
 // 플레이 봇(Node): 실제 맵 충돌·물리·음악 진행 규칙·점수 계산으로 스테이지를 처음부터 끝까지 달려 본다.
 // 목적: "음악에 맞춰 가는 플레이어가 끝까지 갈 수 있는가"(레벨 통과 가능성)와 그때의 점수·실패선 여유를 잰다.
 // 실행: npm run play
-import { readFileSync } from "node:fs";
-import { COLOR_RULE, FAIL_LINE, PLAYER, PROGRESSION, RESPAWN_BACK, SCORE, SCORE_MAP } from "../../src/data/balance";
+import { COLOR_RULE, FAIL_LINE, PLAYER, PROGRESSION, RESPAWN_BACK, SCORE } from "../../src/data/balance";
+import { BARS, loadCourse } from "./course";
 import { decideBar } from "../../src/audio/progression";
 import { PlatformerBody } from "../../src/actors/platformer";
-import { makeColorSchedule } from "../../src/game/colorSchedule";
 import { failLineAt, ScoreKeeper } from "../../src/game/scoring";
 import { STAGES, type StageDef } from "../../src/game/stages";
-import { buildScoreTiles, metersPerBeat, TilePlatforms, type ScoreTile, type TileColor } from "../../src/world/scoreTiles";
-import { MAP_DIR, MAPS } from "../../src/world/maps";
-import { LaneGrid } from "../../src/world/voxel";
+import { metersPerBeat, TilePlatforms, type ScoreTile, type TileColor } from "../../src/world/scoreTiles";
+import { MAPS } from "../../src/world/maps";
 
-const PACK = "./[리소스팩] 넷마블네오-2026 인턴십 AI 활용 테스트 전형/넷마블네오-2026 인턴십 AI 활용 테스트 전형 리소스팩";
 const DT = 1 / 60;
-const BARS = 64;
 
 export interface PlayResult {
   stage: string;
@@ -59,13 +55,8 @@ function tryJump(body: PlatformerBody, s: ScoreTile, platforms: TilePlatforms, n
 
 export async function playStage(stage: StageDef, weights: Record<TileColor, number> = COLOR_RULE.weights, timeLimit = 240): Promise<PlayResult> {
   const MAP = MAPS[stage.map];
-  const gz = readFileSync(`${PACK}/Maps/${MAP_DIR[stage.map]}/map_${MAP_DIR[stage.map]}_voxels.bin.gz`);
   const mpb = metersPerBeat(stage.song);
-  const grid = await LaneGrid.load("data:application/gzip;base64," + gz.toString("base64"), MAP.size_xyz, MAP.side.lane_z);
-  const startX = MAP.spawn[0] + SCORE_MAP.startOffset;
-  const goalX = stage.goalX ?? MAP.side.goal_x;
-  const schedule = makeColorSchedule(BARS, weights, COLOR_RULE.seed);
-  const tiles: ScoreTile[] = buildScoreTiles(stage.song, grid, startX, goalX - SCORE_MAP.endMargin, schedule, weights);
+  const { grid, startX, goalX, schedule, tiles } = await loadCourse(stage, weights);
   const platforms = new TilePlatforms(tiles);
   const body = new PlatformerBody(MAP.spawn[0], MAP.spawn[1], grid, platforms);
   const keeper = new ScoreKeeper(SCORE);
@@ -177,9 +168,37 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
   };
 }
 
+/**
+ * 닿을 수 없는 타일 찾기: 그 마디의 활성 색 타일마다, 앞 6m 안의 지면이나 다른 타일 위(0.25m 간격) 어디서든
+ * 뛰어서 그 타일에 내려앉을 수 있는지 실제 물리로 시험한다. 한 곳도 없으면 '닿을 수 없음'.
+ */
+export async function unreachableTiles(stage: StageDef): Promise<ScoreTile[]> {
+  const { grid, tiles, schedule } = await loadCourse(stage);
+  const platforms = new TilePlatforms(tiles);
+  const out: ScoreTile[] = [];
+  for (const target of tiles) {
+    if (target.color !== schedule[Math.floor(target.beat / PROGRESSION.beatsPerBar) % BARS]) continue;
+    platforms.active = target.color;
+    const starts: [number, number][] = [];
+    for (let x = target.x0 - 6; x <= target.x0 + target.len; x += 0.25) {
+      const g = grid.groundTop(Math.floor(x));
+      if (g !== null) starts.push([x, g]);
+      for (const t of tiles) if (t !== target && x >= t.x0 && x <= t.x0 + t.len) starts.push([x, t.y + 1]);
+    }
+    const ok = starts.some(([x, y]) => {
+      if (grid.overlaps(x - PLAYER.width / 2, y + 0.01, x + PLAYER.width / 2, y + PLAYER.height)) return false; // 벽 속
+      const b = new PlatformerBody(x, y, grid, platforms);
+      b.update(DT, { move: 0, jumpHeld: false, jumpPressed: false }); // 땅에 붙인다
+      return b.grounded && tryJump(b, target, platforms, target.color, target.color, Infinity);
+    });
+    if (!ok) out.push(target);
+  }
+  return out;
+}
+
 const results = [];
-for (const s of STAGES) results.push(await playStage(s));
+for (const s of STAGES) results.push({ ...(await playStage(s)), unreachable: (await unreachableTiles(s)).map((t) => `x${t.x0}y${t.y}`).join(" ") || "-" });
 console.table(results);
-const bad = results.filter((r) => !r.cleared || r.failedAt !== null);
-console.log(bad.length ? `✗ 통과 못 한 스테이지: ${bad.map((r) => r.stage).join(", ")}` : "✓ 모든 스테이지를 봇이 실패선 위로 끝까지 통과");
+const bad = results.filter((r) => !r.cleared || r.failedAt !== null || r.unreachable !== "-");
+console.log(bad.length ? `✗ 통과 못 하거나 닿을 수 없는 타일이 있는 스테이지: ${bad.map((r) => r.stage).join(", ")}` : "✓ 모든 스테이지를 봇이 실패선 위로 끝까지 통과, 닿을 수 없는 활성 색 타일 없음");
 process.exitCode = bad.length ? 1 : 0;
