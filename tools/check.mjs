@@ -130,11 +130,11 @@ const checks = [
   ["박자 시각화(활성 타일 박마다 번쩍, HUD 박자 점)", r.maxFlash > 1.3 && r.beatHud, `최대 밝기 ×${r.maxFlash}, 박자 점=${r.beatHud}`],
   ["멜로디는 밟아야 울림(자동 연주 꺼짐, 밟을 때마다 그 음)", r.autoMelody === false && r.stepNotes === r.stepHits && r.stepNotes > 0, `autoMelody=${r.autoMelody}, 음 ${r.stepNotes}/밟음 ${r.stepHits}`],
   // 시나리오: x≈15.5(곡 3박)까지 달린 뒤 멈춤 → 첫 두 마디는 연주, 셋째 마디(8박)부터 대기 루프
-  ["앞으로 가면 곡 진행(2마디)", r.songBeat >= 7.99, `songBeat=${r.songBeat}`],
+  ["앞으로 가면 곡 진행(첫 마디를 넘음)", r.songBeat > 4, `songBeat=${r.songBeat}`],
   // 같은 시나리오에서 연주된 마디는 0, 1, (대기 루프로 1 반복) → 활성 색은 1번 마디 색, 바뀐 횟수는 0번과 1번 색이 다르면 1
   ["활성 색 = 지금 마디의 색", r.activeColor === r.firstColors?.[1], `active=${r.activeColor}, 순서=${r.firstColors}`],
   ["색 전환 횟수가 순서표와 일치", r.colorChanges === (r.firstColors?.[0] !== r.firstColors?.[1] ? 1 : 0), `changes=${r.colorChanges}`],
-  ["멈추면 곡이 8박에서 멈추고 대기 루프", r.heldBars >= 1 && r.songBeat <= 8.01, `songBeat=${r.songBeat}, heldBars=${r.heldBars}`],
+  ["멈추면 곡이 느려지고(템포 < 1) 8박을 넘지 않음, 더 멀어지면 대기 루프", r.songBeat <= 8.01 && (r.heldBars >= 1 || r.gear < 1), `songBeat=${r.songBeat}, 템포 ×${r.gear?.toFixed?.(2)}, heldBars=${r.heldBars}`],
   ["처음 시작은 튜토리얼, 안내가 행동에 따라 진행", r.stageId === "tutorial" && r.tutorialStep >= 2, `stage=${r.stageId}, 단계 ${r.tutorialStep}: ${r.tip}`],
   ["튜토리얼 타일은 골 앞에서 끝남", r.maxTileEnd <= r.goalX, `마지막 타일 끝 ${r.maxTileEnd}, 골 ${r.goalX}`],
   ["구덩이 위 다리 타일은 그 마디 활성 색", r.pitTilesOff === 0, `다리 타일 ${r.pitTiles}개, 어긋남 ${r.pitTilesOff}`],
@@ -176,6 +176,12 @@ const play = spawnSync("npm run play --silent", { encoding: "utf8", shell: true 
 const playLast = (play.stdout || "").trim().split("\n").pop();
 console.log(`${play.status === 0 ? "✓" : "✗"} 플레이 봇 전 스테이지 통과  (${play.status === 0 ? playLast : (play.stdout + play.stderr).slice(-800)})`);
 ok &&= play.status === 0;
+
+// 1-2b) 자동 박자 맞춤: 놓치거나 떨어져도 곡이 몇 마디 안에 플레이어 위치로 다시 맞는지
+const sync = spawnSync("npm run sync --silent", { encoding: "utf8", shell: true });
+const syncLast = (sync.stdout || "").trim().split("\n").pop();
+console.log(`${sync.status === 0 ? "✓" : "✗"} 엇박 복구(시나리오)  (${sync.status === 0 ? syncLast : (sync.stdout + sync.stderr).slice(-800)})`);
+ok &&= sync.status === 0;
 
 // 1-3) 밸런스 시뮬레이터: 스테이지별 실패선이 목표 통과율(실수 2번 ≥85%, 4번 ≤20%) 안인지
 const sim = spawnSync("npm run sim --silent", { encoding: "utf8", shell: true });

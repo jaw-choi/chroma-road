@@ -3,7 +3,7 @@
 // 실행: npm run play
 import { COLOR_RULE, FAIL_LINE, PLAYER, PROGRESSION, RESPAWN_BACK, SCORE } from "../../src/data/balance";
 import { BARS, loadCourse } from "./course";
-import { decideBar } from "../../src/audio/progression";
+import { BarSync } from "../../src/audio/progression";
 import { PlatformerBody, type PlatformerInput } from "../../src/actors/platformer";
 import { failLineAt, ScoreKeeper } from "../../src/game/scoring";
 import { ALL_RUNS, type StageDef } from "../../src/game/stages";
@@ -26,6 +26,8 @@ export interface PlayResult {
   lead: number;
   /** 위의 절댓값 평균(박) */
   leadAbs: number;
+  /** 플레이어 위치와 곡 위치의 평균 차이(박) */
+  posLag: number;
   score: number;
   failLine: number;
   minMargin: number;
@@ -111,13 +113,13 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
 
   // 음악: 마디 경계마다 플레이어 위치로 진행/대기/기어를 정한다(Conductor와 같은 규칙, 출력 지연 없음)
   let slot = { time: 0, spb: baseSpb, songBar: 0, hold: false };
-  let nextSongBar = 0;
+  const sync = new BarSync();
   let heldBars = 0;
   const playerBeat = () => (body.x - startX) / mpb;
   const newBar = (t: number) => {
-    const d = decideBar(playerBeat(), nextSongBar);
+    const d = sync.decide(playerBeat(), t, t, baseSpb);
     if (d.hold) heldBars++;
-    slot = { time: t, spb: baseSpb / d.gear, songBar: d.hold ? Math.max(0, nextSongBar - 1) : nextSongBar++, hold: d.hold };
+    slot = { time: t, spb: baseSpb / d.gear, songBar: d.songBar, hold: d.hold };
   };
   newBar(0);
 
@@ -127,6 +129,7 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
   let lastProgressX = body.x, lastProgressT = 0, stuckAt: number | null = null;
   let plan: Plan | null = null;
   let frame = 0;
+  let posLag = 0, posN = 0; // 플레이어 위치와 곡 위치의 차이(박), 매 프레임
   const lead: number[] = []; // 밟은 타일의 악보 박 − 밟은 순간 곡의 박(+면 플레이어가 곡보다 앞섬)
   let lastSafeX = MAP.spawn[0];
   const moves = { bounce: 0, dash: 0, wall: 0 };
@@ -138,16 +141,17 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
     const active = schedule[slot.songBar % BARS];
     platforms.active = active;
 
-    // 봇: 음악 위치(+1.5m)까지만 달린다. 앞 6m 안의 지금 색 타일에 "지금 뛰면 내려앉는지" 물리를 복사해 미리 돌려 보고,
+    // 봇: 음악 위치(+2.5m)까지만 달린다. 앞 6m 안의 지금 색 타일에 "지금 뛰면 내려앉는지" 물리를 복사해 미리 돌려 보고,
     // 되면 그 타일 가운데로 몸을 맞추며 뛴다(계획). 아니면 걷고, 벽·구덩이 앞에서는 그냥 뛴다.
     const musicBeat = slot.hold ? (slot.songBar + 1) * B : slot.songBar * B + (t - slot.time) / slot.spb;
-    const targetX = startX + musicBeat * mpb + 1.5;
+    const targetX = startX + musicBeat * mpb + 2.5;
+    if (t > 3) { posLag += Math.abs(playerBeat() - musicBeat); posN++; }
     let move = !body.grounded || body.x < targetX ? 1 : 0; // 공중에서는 멈추지 않는다
     let jump = false;
     let input: PlatformerInput | null = null;
     if (!plan && (body.grounded || frame % 4 === 0)) {
       const barLeft = slot.time + B * slot.spb - t;
-      const upcoming = schedule[(decideBar(playerBeat(), nextSongBar).hold ? Math.max(0, nextSongBar - 1) : nextSongBar) % BARS];
+      const upcoming = schedule[sync.peek(playerBeat()) % BARS];
       for (const s of tiles) {
         if ((s.color !== active && s.color !== upcoming) || s.x0 + s.len < body.x - 0.3 || s.x0 > body.x + 6) continue;
         if (scored.has(s.id) && !(s.pillar && s.x0 > body.x)) continue; // 붙어서 점수만 받은 기둥은 아직 넘어야 한다
@@ -227,6 +231,7 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
     misses: keeper.breaks - falls, perfects: keeper.perfects, score: keeper.score, failLine: Math.round(failLineAt(t, F)),
     minMargin: Math.round(minMargin), failedAt, heldBars, stuckAt,
     lead: +(lead.reduce((a, b) => a + b, 0) / Math.max(1, lead.length)).toFixed(1),
+    posLag: +(posLag / Math.max(1, posN)).toFixed(2),
     leadAbs: +(lead.reduce((a, b) => a + Math.abs(b), 0) / Math.max(1, lead.length)).toFixed(1),
     bounce: moves.bounce, dash: moves.dash, wall: moves.wall, pillars: tiles.filter((x) => x.pillar).length,
   };

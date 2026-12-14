@@ -1,6 +1,6 @@
 import { PROGRESSION } from "../data/balance";
 import { TRACKS, type NoteEvent, type Song, type TrackId } from "../music/types";
-import { decideBar } from "./progression";
+import { BarSync } from "./progression";
 import { Synth } from "./synth";
 
 const LOOKAHEAD_SEC = 0.12; // 이만큼 앞까지 미리 예약
@@ -74,7 +74,7 @@ export class Conductor {
   private barsPerLoop = 0;
   private notesByBar: NoteEvent[][] = [];
   private nextBarTime = 0;
-  private nextSongBar = 0;
+  private sync = new BarSync();
   private slots: BarSlot[] = [];
   private pending: FiredNote[] = [];
   private timer = 0;
@@ -125,7 +125,7 @@ export class Conductor {
     const t = this.audibleTime;
     const scheduled = this.slots.find((s) => s.time > t); // 이미 예약된 다음 마디가 있으면 그것
     if (scheduled) return scheduled.songBar;
-    return decideBar(this.progressOf(), this.nextSongBar).hold ? Math.max(0, this.nextSongBar - 1) : this.nextSongBar;
+    return this.sync.peek(this.progressOf());
   }
 
   /** 지금 들리는 마디의 템포 기어와 대기 루프 여부 */
@@ -144,7 +144,7 @@ export class Conductor {
     this.barsPerLoop = song.loopBeats / B;
     this.notesByBar = Array.from({ length: this.barsPerLoop }, (_, b) => song.notes.filter((n) => Math.floor(n.beat / B) === b));
     this.nextBarTime = this.ctx.currentTime + 0.1;
-    this.nextSongBar = 0;
+    this.sync = new BarSync();
     this.heldBars = 0;
     this.slots = [];
     this.timer = window.setInterval(() => this.schedule(), TICK_MS);
@@ -220,10 +220,12 @@ export class Conductor {
     const B = PROGRESSION.beatsPerBar;
     const horizon = this.ctx.currentTime + LOOKAHEAD_SEC;
     while (this.nextBarTime <= horizon) {
-      const d = decideBar(this.progressOf(), this.nextSongBar);
+      // 마디가 실제로 들리는 시각(출력 지연 포함)에 플레이어가 어디 있을지로 정한다
+      const latency = (this.ctx.outputLatency || 0) + this.ctx.baseLatency;
+      const d = this.sync.decide(this.progressOf(), this.ctx.currentTime, this.nextBarTime + latency, 60 / song.bpm);
       const spb = 60 / (song.bpm * d.gear);
       // 대기 루프는 직전에 연주한 마디(아직 없으면 첫 마디)를 드럼·베이스만으로 반복한다.
-      const songBar = d.hold ? Math.max(0, this.nextSongBar - 1) : this.nextSongBar;
+      const songBar = d.songBar;
       const loopBar = songBar % this.barsPerLoop;
       const holdTracks: readonly TrackId[] = PROGRESSION.holdTracks;
       for (const n of this.notesByBar[loopBar]) {
@@ -235,7 +237,6 @@ export class Conductor {
       this.slots.push({ time: this.nextBarTime, spb, songBar, hold: d.hold, gear: d.gear });
       if (this.slots.length > 8) this.slots.shift();
       if (d.hold) this.heldBars++;
-      else this.nextSongBar++;
       this.nextBarTime += B * spb;
     }
   }

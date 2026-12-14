@@ -468,9 +468,9 @@ renderer.setAnimationLoop((now) => {
     const st = curStage();
     const chip = activeColor ? `<span class="chip ${activeColor}">${COLOR_LABEL[activeColor]}</span>` : "-";
     const debug = debugHud
-      ? `<pre>마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1} · ${st.song.bpm} BPM × ${conductor.gear}\n${layers}\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits})\n실수 ${keeper.breaks} · 실패 ${failures}회 · 이펙트 ${fx.active}개</pre>`
+      ? `<pre>마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1} · ${st.song.bpm} BPM × ${conductor.gear.toFixed(2)}\n${layers}\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits})\n실수 ${keeper.breaks} · 실패 ${failures}회 · 이펙트 ${fx.active}개</pre>`
       : "";
-    hud.innerHTML = `${testMode ? '<span class="chip yellow">테스트 모드</span> ' : ""}<b>${st.title}</b> · ${st.song.title} — ${st.song.composer}${conductor.gear !== 1 ? ` · 템포 ×${conductor.gear}` : ""}<br>${beatDots()} 지금 색 ${chip} · 점수 <b>${keeper.score}</b> · 콤보 ${keeper.combo} · 실패선 ${Math.ceil(failLineNow())} · 공명석 ${save.stones}<br><small>←→ 이동 · Space/↑ 점프${st.moves.includes("yellow") ? ` · Shift/X 대시${body?.dashCharge ? " (충전됨)" : ""}` : ""} · 1~4 악기 켜기/끄기${conductor.holding ? " · 대기 중: 앞으로 가면 곡이 이어집니다" : ""}</small>${debug}`;
+    hud.innerHTML = `${testMode ? '<span class="chip yellow">테스트 모드</span> ' : ""}<b>${st.title}</b> · ${st.song.title} — ${st.song.composer}${Math.abs(conductor.gear - 1) >= 0.05 ? ` · 템포 ×${conductor.gear.toFixed(2)}` : ""}<br>${beatDots()} 지금 색 ${chip} · 점수 <b>${keeper.score}</b> · 콤보 ${keeper.combo} · 실패선 ${Math.ceil(failLineNow())} · 공명석 ${save.stones}<br><small>←→ 이동 · Space/↑ 점프${st.moves.includes("yellow") ? ` · Shift/X 대시${body?.dashCharge ? " (충전됨)" : ""}` : ""} · 1~4 악기 켜기/끄기${conductor.holding ? " · 대기 중: 앞으로 가면 곡이 이어집니다" : ""}</small>${debug}`;
     hud.hidden = !panel.hidden; // 결과 화면과 겹치지 않게
     updateMeter();
   } else {
