@@ -1,0 +1,2 @@
+# 훅 스크립트는 CRLF로 바뀌면 sh에서 깨지므로 항상 LF
+.githooks/* text eol=lf
