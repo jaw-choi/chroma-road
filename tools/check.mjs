@@ -1,6 +1,6 @@
 // npm run check — 빌드된 dist/index.html을 "네트워크 없는 크롬 + file://"로 실제 실행해 검사한다.
 // 1) ?selftest로 열어 콘솔의 SELFTEST 결과와 오류를 확인  2) 스크린샷을 dist/check.png에 저장
-// npm run check -- --snap <이름> [--snap-at <ms>] : 통과하면 스크린샷을 docs/progress/img/<날짜-시각>_<이름>.png로 남긴다(진행 기록용).
+// npm run check -- --snap <이름> [--snap-at <ms>] [--snap-view <스테이지id,x>] : 통과하면 스크린샷을 docs/progress/img/<날짜-시각>_<이름>.png로 남긴다(진행 기록용).
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -152,6 +152,7 @@ const checks = [
   // 악기 레이어 보상: 위험(실패선 근처) = 화음 빠짐·어두움, 콤보 8+ = 밝음, 유예 시간엔 위험 없음, 위험이 쾌조보다 먼저
   ["분위기 규칙(위험/보통/쾌조)", JSON.stringify(r.moodSamples) === JSON.stringify(["danger", "normal", "hot", "normal", "danger"]) && r.mood === "normal" && r.chordOn === true, `표본 ${r.moodSamples}, 지금 ${r.mood}, 화음=${r.chordOn}`],
   ["재시작하면 분위기 보통, 화음 다시 켜짐", rf.mood === "normal" && rf.chordOn === true, mf ? `mood=${rf.mood}, 화음=${rf.chordOn}` : "SELFTEST_FAIL 없음"],
+  ["스테이지 3: 세 색 동작이 켜지고 파랑 기둥, 연습 구간은 파랑", rm.pillars > 0 && JSON.stringify(rm.mechanics) === JSON.stringify(["red", "yellow", "blue"]) && rm.practice?.every((c) => c === "blue"), mm ? `기둥 ${rm.pillars}개, 동작 ${rm.mechanics}, 연습 ${rm.practice}` : "SELFTEST_MAP 없음"],
   ["오디오 실행 중", r.state === "running", r.state],
   ["음 이벤트 발생", Object.values(r.fired).every((n) => n > 0), JSON.stringify(r.fired)],
   ["소리 남", r.rms > 0.01, `rms=${r.rms}`],
@@ -181,6 +182,12 @@ if (!ok) fail("검사 실패");
 console.log("모든 검사 통과");
 
 const snapIdx = process.argv.indexOf("--snap");
+// --snap-view <스테이지id,x>: 진행 기록 이미지를 자가 검사 대신 ?view=로 연 장면(그 스테이지의 x 위치)에서 찍는다
+const viewIdx = process.argv.indexOf("--snap-view");
+if (snapIdx > 0 && viewIdx > 0) {
+  rmSync(shot, { force: true });
+  await runChrome(["--remote-debugging-port=0", "--window-size=1280,720"], shotAt + 3000, null, `?view=${process.argv[viewIdx + 1]}`, [{ atMs: shotAt, file: shot }]);
+}
 if (snapIdx > 0 && existsSync(shot)) {
   const name = process.argv[snapIdx + 1] ?? "snap";
   const d = new Date();

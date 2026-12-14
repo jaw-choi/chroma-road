@@ -4,16 +4,17 @@ import { TRACKS, type TrackId } from "./music/types";
 import { loadSideMap, type SideMapInfo } from "./world/sideMap";
 import { Character } from "./actors/character";
 import { Effects } from "./fx/effects";
+import { MOVES } from "./data/balance";
 import { CAMERA, COLOR_RULE, FAIL_LINE, PLAYER, PROGRESSION, SCORE, SCORE_MAP, STEP_DRUM } from "./data/balance";
 import { failLineAt, HAND_LABEL, ScoreKeeper } from "./game/scoring";
 import { buy, canBuy, colorWeights, loadSave, scoreRules, stonesFor, storeSave, upgradeCost, UPGRADES, type UpgradeId } from "./game/save";
 import { ENCORE, RESPAWN_BACK, RESULT_DELAY_SEC, SHOP } from "./data/balance";
 import { ENCORES, STAGES } from "./game/stages";
-import { advanceTutorial, TUTORIAL_STEPS } from "./game/tutorial";
+import { advanceTutorial, MOVE_TIPS, TUTORIAL_STEPS } from "./game/tutorial";
 import { moodOf, type Mood } from "./game/mood";
 import { MAPS, type MapId } from "./world/maps";
 import { buildScoreTiles, buildTileMeshes, metersPerBeat, TilePlatforms, type ScoreTile, type TileColor, type TileMeshes } from "./world/scoreTiles";
-import { makeColorSchedule } from "./game/colorSchedule";
+import { makeColorSchedule, stageSchedule } from "./game/colorSchedule";
 import { KICK, SNARE } from "./music/types";
 import blockAtlasUrl from "@pack/Maps/blocks/block_atlas.png?url";
 import { PlatformerBody } from "./actors/platformer";
@@ -60,7 +61,8 @@ const TILE_TINT: Record<TileColor, number> = { red: 0xff8a7a, yellow: 0xffe27a, 
 /** 동작의 타격 시점(초, 팩 애니 표의 hit_time_sec) */
 const hitTime = (name: string) => witchAnims.animations.find((a) => a.name === name)?.hit_time_sec ?? 0;
 const clipSec = (name: string) => witchAnims.animations.find((a) => a.name === name)?.duration_sec ?? 0;
-let celebrated = false; // 클리어 연출(주문 → 엄지)을 엄지까지 넘겼는지
+let celebrated = false;
+const moveCount = { bounce: 0, dash: 0, wall: 0 }; // 검증용: 색 동작을 쓴 횟수 // 클리어 연출(주문 → 엄지)을 엄지까지 넘겼는지
 
 const FACE_RIGHT = MAP.spawn[3]; // 맵 json의 시작 방향(+x를 봄)
 let player: Character | null = null;
@@ -69,9 +71,12 @@ let respawns = 0;
 let maxY = MAP.spawn[1];
 const keys = new Set<string>();
 let jumpQueued = false; // 다음 물리 갱신에서 '새로 누름'으로 처리
+let dashQueued = false;
 const isJumpKey = (k: string) => k === " " || k === "ArrowUp";
+const isDashKey = (k: string) => k === "Shift" || k === "x" || k === "X";
 addEventListener("keydown", (e) => {
   if (isJumpKey(e.key) && !e.repeat) jumpQueued = true;
+  if (isDashKey(e.key) && !e.repeat) dashQueued = true;
   keys.add(e.key);
 });
 addEventListener("keyup", (e) => keys.delete(e.key));
@@ -117,8 +122,9 @@ async function rebuildTiles() {
   const key = curStage().id + JSON.stringify(w);
   if (!laneGrid || key === tilesWeightsKey) return;
   tilesWeightsKey = key;
-  colorSchedule = makeColorSchedule(COLOR_SCHEDULE_BARS, w, COLOR_RULE.seed);
-  tiles = buildScoreTiles(curStage().song, laneGrid, scoreStartX(), goalX() - SCORE_MAP.endMargin, colorSchedule, w);
+  colorSchedule = stageSchedule(COLOR_SCHEDULE_BARS, w, COLOR_RULE.seed, curStage().moves, MOVES.practiceBars);
+  tiles = buildScoreTiles(curStage().song, laneGrid, scoreStartX(), goalX() - SCORE_MAP.endMargin, colorSchedule, w, curStage().moves);
+  platforms!.mechanics = new Set(curStage().moves);
   goalBeam.position.set(goalX(), (laneGrid.groundTop(Math.floor(goalX())) ?? 6) + 7, MAP.side.lane_z);
   platforms!.tiles = tiles;
   const m = await buildTileMeshes(tiles, blockAtlasUrl);
@@ -334,6 +340,11 @@ function resolvePassedTiles() {
 
 /** 튜토리얼 안내 문구: 행동을 하면 다음 단계로 */
 function updateTutorial() {
+  const learn = curStage().moves[curStage().moves.length - 1];
+  if (!curStage().tutorial && learn && stage === "play" && conductor && conductor.songBar <= MOVES.practiceBars) {
+    tip.textContent = MOVE_TIPS[learn]; // 연습 구간(과 그다음 마디)에서 새 동작 안내
+    return;
+  }
   if (!curStage().tutorial || stage !== "play" || !body) {
     tip.textContent = "";
     return;
@@ -434,7 +445,7 @@ renderer.setAnimationLoop((now) => {
     const debug = debugHud
       ? `<pre>마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1} · ${st.song.bpm} BPM × ${conductor.gear}\n${layers}\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits})\n실수 ${keeper.breaks} · 실패 ${failures}회 · 이펙트 ${fx.active}개</pre>`
       : "";
-    hud.innerHTML = `<b>${st.title}</b> · ${st.song.title} — ${st.song.composer}${conductor.gear !== 1 ? ` · 템포 ×${conductor.gear}` : ""}<br>지금 색 ${chip} · 점수 <b>${keeper.score}</b> · 콤보 ${keeper.combo} · 실패선 ${Math.ceil(failLineNow())} · 공명석 ${save.stones}<br><small>←→ 이동 · Space/↑ 점프 · 1~4 악기 켜기/끄기${conductor.holding ? " · 대기 중: 앞으로 가면 곡이 이어집니다" : ""}</small>${debug}`;
+    hud.innerHTML = `<b>${st.title}</b> · ${st.song.title} — ${st.song.composer}${conductor.gear !== 1 ? ` · 템포 ×${conductor.gear}` : ""}<br>지금 색 ${chip} · 점수 <b>${keeper.score}</b> · 콤보 ${keeper.combo} · 실패선 ${Math.ceil(failLineNow())} · 공명석 ${save.stones}<br><small>←→ 이동 · Space/↑ 점프${st.moves.includes("yellow") ? ` · Shift/X 대시${body?.dashCharge ? " (충전됨)" : ""}` : ""} · 1~4 악기 켜기/끄기${conductor.holding ? " · 대기 중: 앞으로 가면 곡이 이어집니다" : ""}</small>${debug}`;
     hud.hidden = !panel.hidden; // 결과 화면과 겹치지 않게
     updateMeter();
   } else {
@@ -447,30 +458,47 @@ renderer.setAnimationLoop((now) => {
     const canMove = stage !== "cleared"; // 클리어 연출 중에는 멈춘다
     const move = canMove ? (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0) : 0;
     const jumpHeld = canMove && (keys.has(" ") || keys.has("ArrowUp"));
-    if (!canMove) jumpQueued = false;
+    if (!canMove) jumpQueued = dashQueued = false;
     // 프레임이 길어져도 벽을 뚫지 않게 물리는 1/60초 이하로 나눠 돌린다.
     const steps = Math.min(8, Math.ceil(dt / (1 / 60)));
-    let landed: ScoreTile | null = null;
-    let jumped = false;
-    let touched = false;
+    const hits: ScoreTile[] = [];
+    let jumped = false, touched = false, bounced = false, dashed = false, wallJumped = false;
+    const chargeBefore = body.dashCharge;
     for (let i = 0; i < steps; i++) {
-      body.update(dt / steps, { move, jumpHeld, jumpPressed: jumpQueued });
-      jumpQueued = false;
+      body.update(dt / steps, { move, jumpHeld, jumpPressed: jumpQueued, dashPressed: dashQueued });
+      jumpQueued = dashQueued = false;
       if (body.justJumped) jumped = true;
       if (body.justLanded) touched = true;
-      if (body.justLanded && body.standingOn) landed = body.standingOn;
+      if (body.justBounced) bounced = true;
+      if (body.justDashed) dashed = true;
+      if (body.justWallJumped) wallJumped = true;
+      if (body.hitTile) hits.push(body.hitTile);
     }
     const z = MAP.side.lane_z;
-    if (jumped) {
+    const feet = new THREE.Vector3(body.x, body.y, z);
+    if (wallJumped) {
+      moveCount.wall++;
+      fx.spawn("dust_puff", feet.clone().add(new THREE.Vector3(-body.facing * 0.4, 0.8, 0)), 1);
+    } else if (jumped) {
       // 팩 fx_events: jump_start → 발밑에 눕힌 jump_ring
       player.playFor("jump_start", 0.2);
       fx.playEvent("jump_start", body.x, body.y, z, body.facing);
     }
-    if (touched && !landed) {
+    if (bounced) {
+      moveCount.bounce++;
+      fx.playEvent("jump_start", body.x, body.y, z, body.facing); // 튕김도 발밑 고리
+    }
+    if (dashed) {
+      moveCount.dash++;
+      fx.spawn("dust_puff", feet.clone().add(new THREE.Vector3(-body.facing * 0.6, 0.9, 0)), 1.4);
+      fx.spawn("witch_cast_glow", feet.clone().add(new THREE.Vector3(0, 0.9, 0)), 1.2, { dur: MOVES.dashSec });
+    }
+    if (body.dashCharge > chargeBefore) fx.spawn("witch_cast_glow", feet.clone().add(new THREE.Vector3(0, 1.1, 0)), 0.9, { dur: 0.35, tint: 0xffe27a });
+    if (touched && !body.standingOn) {
       player.playFor("jump_land", 0.15);
       fx.spawn("dust_puff", new THREE.Vector3(body.x, body.y + 0.3, z), 1);
     }
-    if (landed && conductor) playStep(landed);
+    if (conductor) for (const h of hits) playStep(h);
     if (body.y < MAP.side.kill_y) {
       // 빠진 구덩이 바로 앞에서 다시 시작(맵 json의 구덩이 목록)
       const pit = MAP.side.pits.find(([a, b]) => body!.x >= a - 1 && body!.x <= b + 1);
@@ -493,7 +521,7 @@ renderer.setAnimationLoop((now) => {
         player.playFor("witch_thumbs_up", Infinity);
         celebrated = true;
       }
-    } else player.play(!body.grounded ? "jump_air" : move !== 0 ? "run" : "idle");
+    } else player.play(!body.grounded ? (body.wallSide !== 0 ? "witch_float" : "jump_air") : move !== 0 ? "run" : "idle");
     player.update(dt);
   }
   const px = body?.x ?? MAP.spawn[0];
@@ -510,6 +538,20 @@ renderer.setAnimationLoop((now) => {
   fx.update(dt);
   renderer.render(scene, camera);
 });
+
+// 기록용: ?view=<스테이지id>,<x> 로 열면 그 스테이지를 바로 시작하고 x 위치에 캐릭터를 세운다(진행 기록 스크린샷)
+const view = new URLSearchParams(location.search).get("view");
+if (view) {
+  const [id, x] = view.split(",");
+  const encore = id.endsWith("-encore");
+  stageIdx = Math.max(0, STAGES.findIndex((st) => st.id === id.replace("-encore", "")));
+  encoreMode = encore;
+  ready.then(begin).then(() => {
+    const vx = Number(x);
+    body!.teleport(vx, laneGrid!.groundTop(Math.floor(vx)) ?? body!.y);
+    [camX, camY] = [vx, body!.y];
+  });
+}
 
 // 검증용: ?audiotest 로 열면 게임을 시작하지 않고 모든 곡을 오프라인으로 렌더링해 음량을 잰다
 // (가장 빠른 1.5배 기어 = 음이 가장 많이 겹침. 게임 시나리오와 따로 돌려 타이밍을 흐트리지 않는다)
@@ -585,7 +627,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
             stageIdx = STAGES.length - 1;
             encoreMode = true;
             void startRun().then(() => {
-              console.log("SELFTEST_MAP " + JSON.stringify({ stageId: curStage().id, mapId, mapStatus, night: (scene.background as THREE.Color).getHex() === 0x1c2340, tiles: tiles.length, barsMissingActive: barsMissingActive(), bodyX: +body!.x.toFixed(1), song: curStage().song.id, bpm: curStage().song.bpm }));
+              console.log("SELFTEST_MAP " + JSON.stringify({ pillars: tiles.filter((t) => t.pillar).length, mechanics: [...platforms!.mechanics], practice: colorSchedule.slice(0, MOVES.practiceBars), stageId: curStage().id, mapId, mapStatus, night: (scene.background as THREE.Color).getHex() === 0x1c2340, tiles: tiles.length, barsMissingActive: barsMissingActive(), bodyX: +body!.x.toFixed(1), song: curStage().song.id, bpm: curStage().song.bpm }));
               // 앙코르 강제 클리어: 공명석이 2배로 들어오는지, 결과 화면에 앙코르 다시 버튼이 있는지
               const before = save.stones;
               const fxBefore = fx.spawned;

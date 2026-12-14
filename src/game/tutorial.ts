@@ -1,3 +1,4 @@
+import type { TileColor } from "../world/scoreTiles";
 import { FAIL_LINE } from "../data/balance";
 
 // 튜토리얼 안내: 짧은 문장 하나씩, 그 행동을 하면 다음으로 넘어간다(죽어도 계속 진행, 되돌아가지 않음).
@@ -28,3 +29,10 @@ export function advanceTutorial(step: number, s: TutorialState): number {
   while (step < TUTORIAL_STEPS.length - 1 && TUTORIAL_STEPS[step].done(s)) step++;
   return step;
 }
+
+/** 스테이지마다 새로 배우는 색 동작 안내(연습 구간 동안 보여 준다) */
+export const MOVE_TIPS: Record<TileColor, string> = {
+  red: "빨강 타일은 튕깁니다. 밟는 순간 Space를 누르고 있으면 더 높이 — 높은 빨강은 튕겨서 오르세요.",
+  yellow: "노랑 타일을 밟으면 대시가 충전됩니다. 공중에서 Shift(또는 X)로 대시해 먼 곳까지 건너세요.",
+  blue: "파랑 기둥은 벽입니다. 기둥 쪽을 누르며 붙으면 미끄러지고, Space로 벽 점프 — 되풀이해 오르세요.",
+};
