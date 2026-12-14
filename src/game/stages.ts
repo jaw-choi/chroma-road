@@ -1,12 +1,17 @@
 import { TUTORIAL } from "../data/balance";
 import { CANON } from "../music/canon";
+import { GRIEG } from "../music/grieg";
+import { MOZART } from "../music/mozart";
+import { OFFENBACH } from "../music/offenbach";
 import type { Song } from "../music/types";
+import type { MapId } from "../world/maps";
 
-// 스테이지 목록. 지금은 맵이 성길 하나(M3에서 곡·맵 추가).
+// 스테이지 순서: 튜토리얼(캐논) → 1 모차르트(성길) → 2 오펜바흐(유적길) → 3 그리그(밤의 숲)
 export interface StageDef {
   id: string;
   title: string;
   song: Song;
+  map: MapId;
   /** 골 x. null이면 맵의 goal_x */
   goalX: number | null;
   /** 실패선 배율 */
@@ -15,6 +20,8 @@ export interface StageDef {
 }
 
 export const STAGES: StageDef[] = [
-  { id: "tutorial", title: "튜토리얼", song: CANON, goalX: TUTORIAL.goalX, failScale: TUTORIAL.failScale, tutorial: true },
-  { id: "canon", title: "스테이지 1", song: CANON, goalX: null, failScale: 1, tutorial: false },
+  { id: "tutorial", title: "튜토리얼", song: CANON, map: "evermore", goalX: TUTORIAL.goalX, failScale: TUTORIAL.failScale, tutorial: true },
+  { id: "mozart", title: "스테이지 1", song: MOZART, map: "evermore", goalX: null, failScale: 1, tutorial: false },
+  { id: "offenbach", title: "스테이지 2", song: OFFENBACH, map: "sands", goalX: null, failScale: 1, tutorial: false },
+  { id: "grieg", title: "스테이지 3", song: GRIEG, map: "witch", goalX: null, failScale: 1, tutorial: false },
 ];

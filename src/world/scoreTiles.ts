@@ -26,12 +26,15 @@ export interface ScoreTile {
 }
 
 /**
- * 악보를 맵 위에 펼친다. 멜로디 음 하나 = 타일 하나: x = 박 위치, 높이 = 음높이(지면 위 0 ~ heightLevels-1칸),
+ * 악보를 맵 위에 펼친다. 멜로디 음 하나 = 타일 하나(앞 타일과 빈칸이 없을 만큼 빠른 음은 건너뜀): x = 박 위치, 높이 = 음높이(지면 위 0 ~ heightLevels-1칸),
  * 색 = 확률표(weights)에서 뽑음(상점에서 확률을 바꾸면 그 색 타일이 늘어난다).
  * 보장 규칙: 마디마다 그 마디의 활성 색(barColors) 타일이 최소 하나 있다. 없으면 그 마디 첫 타일을 활성 색으로 바꾼다.
  * 높이는 타일 구간의 가장 높은 지면 기준이라 지형에 묻히지 않고, 구덩이 위에서는 직전 지면 높이를 이어 써서 다리가 된다.
  * 다리 규칙: 구덩이 위 타일은 모두 그 마디의 활성 색이다. 음악과 함께 가면 건널 수 있고, 앞질러 달리면 색이 안 맞아 떨어진다.
  */
+/** 곡의 1박 거리(m) */
+export const metersPerBeat = (song: Song) => song.metersPerBeat ?? SCORE_MAP.metersPerBeat;
+
 export function buildScoreTiles(
   song: Song,
   grid: LaneGrid,
@@ -50,12 +53,14 @@ export function buildScoreTiles(
   const tiles: ScoreTile[] = [];
   let lastGround = grid.groundTop(Math.floor(startX)) ?? 0;
   for (let loop = 0; ; loop++) {
-    const loopStart = startX + loop * song.loopBeats * M.metersPerBeat;
+    const loopStart = startX + loop * song.loopBeats * metersPerBeat(song);
     if (loopStart >= endX) break;
     for (const n of melody) {
-      const x0 = Math.round(loopStart + n.beat * M.metersPerBeat);
-      const len = Math.max(1, Math.round(n.dur * M.metersPerBeat) - M.tileGap);
+      const x0 = Math.round(loopStart + n.beat * metersPerBeat(song));
+      const len = Math.max(1, Math.round(n.dur * metersPerBeat(song)) - M.tileGap);
       if (x0 + len > endX) continue;
+      const prev = tiles[tiles.length - 1];
+      if (prev && x0 < prev.x0 + prev.len + M.tileGap) continue; // 빠른 음은 건너뛴다(타일 사이 빈칸 유지)
 
       let ground = -Infinity;
       for (let x = x0; x < x0 + len; x++) ground = Math.max(ground, grid.groundTop(x) ?? -Infinity);

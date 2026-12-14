@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Conductor } from "./audio/conductor";
+import { Conductor, measureSong } from "./audio/conductor";
 import { TRACKS, type TrackId } from "./music/types";
 import { loadSideMap, type SideMapInfo } from "./world/sideMap";
 import { Character } from "./actors/character";
@@ -9,7 +9,8 @@ import { buy, canBuy, colorWeights, loadSave, scoreRules, stonesFor, storeSave, 
 import { RESPAWN_BACK, SHOP } from "./data/balance";
 import { STAGES } from "./game/stages";
 import { advanceTutorial, TUTORIAL_STEPS } from "./game/tutorial";
-import { buildScoreTiles, buildTileMeshes, TilePlatforms, type ScoreTile, type TileColor, type TileMeshes } from "./world/scoreTiles";
+import { MAPS, type MapId } from "./world/maps";
+import { buildScoreTiles, buildTileMeshes, metersPerBeat, TilePlatforms, type ScoreTile, type TileColor, type TileMeshes } from "./world/scoreTiles";
 import { makeColorSchedule } from "./game/colorSchedule";
 import { KICK, SNARE } from "./music/types";
 import blockAtlasUrl from "@pack/Maps/blocks/block_atlas.png?url";
@@ -17,16 +18,24 @@ import { PlatformerBody } from "./actors/platformer";
 import { LaneGrid } from "./world/voxel";
 import witchGlbUrl from "@pack/Characters/nino_witch/nino_witch.glb?url";
 import witchAnims from "@pack/Characters/nino_witch/nino_witch_anims.json";
-import mapGlbUrl from "@pack/Maps/evermore_side/map_evermore_side.glb?url";
-import mapJson from "@pack/Maps/evermore_side/map_evermore_side.json";
-import mapVoxelsUrl from "@pack/Maps/evermore_side/map_evermore_side_voxels.bin.gz?url";
+import evermoreGlb from "@pack/Maps/evermore_side/map_evermore_side.glb?url";
+import evermoreVoxels from "@pack/Maps/evermore_side/map_evermore_side_voxels.bin.gz?url";
+import sandsGlb from "@pack/Maps/sands_side/map_sands_side.glb?url";
+import sandsVoxels from "@pack/Maps/sands_side/map_sands_side_voxels.bin.gz?url";
+import witchMapGlb from "@pack/Maps/witch_side/map_witch_side.glb?url";
+import witchMapVoxels from "@pack/Maps/witch_side/map_witch_side_voxels.bin.gz?url";
 
 // 12/14 프로토타입: 성길 맵 + 위치 캐릭터(←→ 이동, Space/↑ 점프, 복셀 충돌, 추락 시 재시작)를 단일 HTML에서 표시하고,
 // 캐논을 WebAudio로 연주한다. 멜로디 음마다 타일을 하나 깔고(높이 = 음높이, 색 = 확률표), 밟으면 박자 격자에 맞춰 드럼이 울린다.
 // 곡은 플레이어 위치로 진행된다: 멈추면 드럼·베이스 대기 루프, 앞서 가면 마디 경계에서 템포 기어(1.0/1.25/1.5배).
 // 마디마다 활성 색(가중치 랜덤) 하나만 밟을 수 있고, 마디 마지막 박에 다음 색이 깜빡여 예고한다.
 // 활성 색 타일을 밟으면 점수(콤보·족보·Perfect 배수), 놓치거나 떨어지면 벌점. 시간에 따라 오르는 실패선보다 낮아지면 처음부터.
-const MAP = mapJson as unknown as SideMapInfo;
+const MAP_ASSETS: Record<MapId, { glb: string; voxels: string }> = {
+  evermore: { glb: evermoreGlb, voxels: evermoreVoxels },
+  sands: { glb: sandsGlb, voxels: sandsVoxels },
+  witch: { glb: witchMapGlb, voxels: witchMapVoxels },
+};
+let MAP: SideMapInfo = MAPS.evermore; // 지금 스테이지의 맵(loadMap이 바꾼다)
 const TRACK_LABEL: Record<TrackId, string> = { bass: "베이스", chord: "화음", melody: "멜로디", drums: "드럼" };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -61,7 +70,7 @@ addEventListener("keyup", (e) => keys.delete(e.key));
 
 let gridStatus = "충돌 격자 불러오는 중";
 /** 악보 첫 박이 놓이는 x. 플레이어 위치 → 곡의 박 위치 변환 기준 */
-const SCORE_START_X = MAP.spawn[0] + SCORE_MAP.startOffset;
+const scoreStartX = () => MAP.spawn[0] + SCORE_MAP.startOffset;
 let tiles: ScoreTile[] = [];
 let stepHits = 0;
 let platforms: TilePlatforms | null = null;
@@ -102,7 +111,7 @@ async function rebuildTiles() {
   if (!laneGrid || key === tilesWeightsKey) return;
   tilesWeightsKey = key;
   colorSchedule = makeColorSchedule(COLOR_SCHEDULE_BARS, w, COLOR_RULE.seed);
-  tiles = buildScoreTiles(curStage().song, laneGrid, SCORE_START_X, goalX() - SCORE_MAP.endMargin, colorSchedule, w);
+  tiles = buildScoreTiles(curStage().song, laneGrid, scoreStartX(), goalX() - SCORE_MAP.endMargin, colorSchedule, w);
   goalBeam.position.set(goalX(), (laneGrid.groundTop(Math.floor(goalX())) ?? 6) + 7, MAP.side.lane_z);
   platforms!.tiles = tiles;
   const m = await buildTileMeshes(tiles, blockAtlasUrl);
@@ -115,31 +124,39 @@ async function rebuildTiles() {
   scene.add(m.group);
 }
 
-const gridReady = LaneGrid.load(mapVoxelsUrl, MAP.size_xyz, MAP.side.lane_z)
-  .then((grid) => {
-    laneGrid = grid;
-    platforms = new TilePlatforms([]);
-    body = new PlatformerBody(MAP.spawn[0], MAP.spawn[1], grid, platforms);
-    gridStatus = `충돌 격자 ${grid.width}×${grid.height}`;
-    return rebuildTiles();
-  })
-  .catch((err) => {
-    gridStatus = `충돌 격자 실패: ${err}`;
-    console.error(err);
-  });
-
 let mapStatus = "맵 불러오는 중";
-const mapReady = loadSideMap(mapGlbUrl)
-  .then((map) => {
-    scene.add(map);
+let mapId: MapId | null = null;
+let mapGroup: THREE.Group | null = null;
+const mapCache = new Map<MapId, Promise<{ group: THREE.Group; grid: LaneGrid }>>();
+
+/** 스테이지의 맵(화면 GLB + 충돌 격자)으로 바꾼다. 한 번 불러온 맵은 다시 쓴다. */
+async function loadMap(id: MapId) {
+  if (id === mapId) return;
+  if (!mapCache.has(id)) {
+    const info = MAPS[id];
+    mapCache.set(id, Promise.all([loadSideMap(MAP_ASSETS[id].glb), LaneGrid.load(MAP_ASSETS[id].voxels, info.size_xyz, info.side.lane_z)]).then(([group, grid]) => ({ group, grid })));
+  }
+  try {
+    const { group, grid } = await mapCache.get(id)!;
+    if (mapGroup) scene.remove(mapGroup);
+    scene.add(group);
+    mapGroup = group;
+    mapId = id;
+    MAP = MAPS[id];
+    laneGrid = grid;
+    platforms ??= new TilePlatforms([]);
+    body = new PlatformerBody(MAP.spawn[0], MAP.spawn[1], grid, platforms);
+    scene.background = new THREE.Color(MAP.night ? 0x1c2340 : 0xbfe3f2);
+    tilesWeightsKey = ""; // 맵이 바뀌면 타일을 다시 깐다
     let meshes = 0;
-    map.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes++; });
+    group.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes++; });
     mapStatus = `맵 ${MAP.side.name} 불러옴 (메시 ${meshes}개)`;
-  })
-  .catch((err) => {
+    gridStatus = `충돌 격자 ${grid.width}×${grid.height}`;
+  } catch (err) {
     mapStatus = `맵 불러오기 실패: ${err}`;
     console.error(err);
-  });
+  }
+}
 
 const characterReady = Character.load(witchGlbUrl, witchAnims.default_weapons)
   .then((c) => {
@@ -172,7 +189,9 @@ const failLineNow = () => failLineAt(runTime(), stageFail());
 
 // 리소스를 모두 불러온 뒤에만 시작할 수 있다. 위치 정보 없이 곡이 시작되면 첫 마디가 대기 루프로 흘러가기 때문.
 const startEl = document.getElementById("start")!;
-const ready = Promise.all([gridReady, mapReady, characterReady]).then(() => {
+let loadMs = 0; // 페이지를 연 뒤 시작할 수 있게 되기까지(ms)
+const ready = Promise.all([loadMap(curStage().map).then(rebuildTiles), characterReady]).then(() => {
+  loadMs = Math.round(performance.now());
   startEl.textContent = "클릭해서 시작";
   startEl.addEventListener("click", begin, { once: true });
 });
@@ -181,13 +200,14 @@ async function begin() {
   await ready;
   startEl.remove();
   conductor = new Conductor();
-  conductor.progressOf = () => (body ? (body.x - SCORE_START_X) / SCORE_MAP.metersPerBeat : -Infinity);
+  conductor.progressOf = () => (body ? (body.x - scoreStartX()) / metersPerBeat(curStage().song) : -Infinity);
   await startRun();
 }
 
 /** 시도 하나를 처음부터 시작한다(첫 시작과 실패 후 재시작 공용) */
 async function startRun() {
   panel.hidden = true;
+  await loadMap(curStage().map);
   await rebuildTiles();
   keeper = new ScoreKeeper(scoreRules(save));
   scored.clear();
@@ -406,15 +426,29 @@ renderer.setAnimationLoop((now) => {
   renderer.render(scene, camera);
 });
 
+// 검증용: ?audiotest 로 열면 게임을 시작하지 않고 모든 곡을 오프라인으로 렌더링해 음량을 잰다
+// (가장 빠른 1.5배 기어 = 음이 가장 많이 겹침. 게임 시나리오와 따로 돌려 타이밍을 흐트리지 않는다)
+if (new URLSearchParams(location.search).has("audiotest")) {
+  Promise.all(STAGES.map((st) => measureSong(st.song, 1.5).then((m) => ({ id: st.song.id, peak: +m.peak.toFixed(3), rms: +m.rms.toFixed(4) }))))
+    .then((songs) => console.log("SELFTEST_AUDIO " + JSON.stringify(songs)))
+    .catch((e) => console.error("SELFTEST_AUDIO 실패", e));
+}
+
 // 검증용: ?selftest 로 열면 클릭 없이 시작하고 6초 동안 음량을 재서 상태를 콘솔에 남긴다(헤드리스 크롬 확인용).
 // 시작 시각은 리소스 로딩이 끝난 뒤(begin 안의 await ready)부터 센다.
 if (new URLSearchParams(location.search).has("selftest")) {
-  // 로딩이 끝나면 2.4초 동안 오른쪽으로 달린다. 간단한 자동 플레이: 바닥에 있을 때 0.4~1.8m 앞에 활성 색 타일이
-  // 시작되면 점프한다(보장 규칙상 첫 마디 구간 x=10~17에 첫 마디 색 타일이 있다). 그 뒤 멈춰서
-  // 곡이 2마디(8박)에서 대기 루프로 바뀌는지 본다(84 BPM 한 마디 = 2.86초, 결과는 6.5초에 기록).
+  // 로딩이 끝나면 x=15.5(곡 3박 위치)까지 오른쪽으로 달린다(시간이 아니라 위치로 멈춰야 메인 스레드가 바빠도 결과가 같다).
+  // 간단한 자동 플레이: 바닥에 있을 때 0.4~1.8m 앞에 활성 색 타일이 시작되면 점프한다(보장 규칙상 첫 마디 구간
+  // x=10~17에 첫 마디 색 타일이 있다). 그 뒤 멈춰서 곡이 2마디(8박)에서 대기 루프로 바뀌는지 본다
+  // (셋째 마디를 정하는 8박 시점에 플레이어가 4박보다 뒤 → 대기. 84 BPM 한 마디 = 2.86초, 결과는 6.5초에 기록).
   ready.then(() => {
     keys.add("ArrowRight");
     const bot = setInterval(() => {
+      if (body && body.x >= 15.5) {
+        keys.delete("ArrowRight");
+        clearInterval(bot);
+        return;
+      }
       if (!body?.grounded || !activeColor) return;
       const ahead = tiles.find((t) => t.color === activeColor && t.x0 - body!.x >= 0.4 && t.x0 - body!.x <= 1.8);
       if (!ahead) return;
@@ -422,10 +456,6 @@ if (new URLSearchParams(location.search).has("selftest")) {
       keys.add(" ");
       setTimeout(() => keys.delete(" "), 300);
     }, 16);
-    setTimeout(() => {
-      keys.delete("ArrowRight");
-      clearInterval(bot);
-    }, 2400);
   });
   begin().then(() => {
     const analyser = conductor!.ctx.createAnalyser();
@@ -446,7 +476,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
     setTimeout(() => {
       clearInterval(probe);
       const rms = Math.sqrt(sumSq / count);
-      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, score: keeper.score, combo: keeper.combo, breaks: keeper.breaks, perfects: keeper.perfects, failLine: +failLineNow().toFixed(1), failLineAfter: +failLineAt(FAIL_LINE.graceSec + 20, stageFail()).toFixed(1), stageId: curStage().id, tutorialStep, tip: tip.textContent, goalX: goalX(), maxTileEnd: Math.max(...tiles.map((t) => t.x0 + t.len)), pitTiles: tiles.filter((t) => t.overPit).length, pitTilesOff: tiles.filter((t) => t.overPit && t.color !== colorSchedule[Math.floor(t.beat / PROGRESSION.beatsPerBar) % COLOR_SCHEDULE_BARS]).length, stage, failures, songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+      console.log("SELFTEST " + JSON.stringify({ loadMs, map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, score: keeper.score, combo: keeper.combo, breaks: keeper.breaks, perfects: keeper.perfects, failLine: +failLineNow().toFixed(1), failLineAfter: +failLineAt(FAIL_LINE.graceSec + 20, stageFail()).toFixed(1), stageId: curStage().id, tutorialStep, tip: tip.textContent, goalX: goalX(), maxTileEnd: Math.max(...tiles.map((t) => t.x0 + t.len)), pitTiles: tiles.filter((t) => t.overPit).length, pitTilesOff: tiles.filter((t) => t.overPit && t.color !== colorSchedule[Math.floor(t.beat / PROGRESSION.beatsPerBar) % COLOR_SCHEDULE_BARS]).length, stage, failures, songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
       // 실패 경로: 실패선 시계를 60초 앞당겨 점수가 실패선 아래로 내려가게 하고, 재시작 뒤 상태를 남긴다.
       runStart -= 60;
       setTimeout(() => {
@@ -466,6 +496,12 @@ if (new URLSearchParams(location.search).has("selftest")) {
           setTimeout(() => {
             const stored = JSON.parse(localStorage.getItem("chroma-road-save-v1") ?? "null");
             console.log("SELFTEST_SHOP " + JSON.stringify({ hasNext, stageAfter: curStage().id, tutorialDone: stored?.tutorialDone, panelShown, gained, afterBuy, storedRed: stored?.levels?.red, storedStones: stored?.stones, colorsBefore, colorsAfter: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), stage, panelHidden: panel.hidden, barsMissingActive: barsMissingActive() }));
+            // 맵 전환: 스테이지 3(밤의 숲)으로 바로 넘어가 맵·배경·타일이 바뀌는지
+            stageIdx = STAGES.length - 1;
+            void startRun().then(() => {
+              console.log("SELFTEST_MAP " + JSON.stringify({ stageId: curStage().id, mapId, mapStatus, night: (scene.background as THREE.Color).getHex() === 0x1c2340, tiles: tiles.length, barsMissingActive: barsMissingActive(), bodyX: +body!.x.toFixed(1), song: curStage().song.id, bpm: curStage().song.bpm }));
+
+            });
           }, 700);
         }, 200);
       }, (FAIL_LINE.restartDelaySec + 0.8) * 1000);

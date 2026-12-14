@@ -8,18 +8,17 @@ import { PlatformerBody } from "../../src/actors/platformer";
 import { makeColorSchedule } from "../../src/game/colorSchedule";
 import { failLineAt, ScoreKeeper } from "../../src/game/scoring";
 import { STAGES, type StageDef } from "../../src/game/stages";
-import { buildScoreTiles, TilePlatforms, type ScoreTile, type TileColor } from "../../src/world/scoreTiles";
+import { buildScoreTiles, metersPerBeat, TilePlatforms, type ScoreTile, type TileColor } from "../../src/world/scoreTiles";
+import { MAP_DIR, MAPS } from "../../src/world/maps";
 import { LaneGrid } from "../../src/world/voxel";
-import type { SideMapInfo } from "../../src/world/sideMap";
-import mapJson from "@pack/Maps/evermore_side/map_evermore_side.json";
 
 const PACK = "./[리소스팩] 넷마블네오-2026 인턴십 AI 활용 테스트 전형/넷마블네오-2026 인턴십 AI 활용 테스트 전형 리소스팩";
-const MAP = mapJson as unknown as SideMapInfo;
 const DT = 1 / 60;
 const BARS = 64;
 
 export interface PlayResult {
   stage: string;
+  tiles: number;
   cleared: boolean;
   time: number;
   x: number;
@@ -59,7 +58,9 @@ function tryJump(body: PlatformerBody, s: ScoreTile, platforms: TilePlatforms, n
 }
 
 export async function playStage(stage: StageDef, weights: Record<TileColor, number> = COLOR_RULE.weights, timeLimit = 240): Promise<PlayResult> {
-  const gz = readFileSync(`${PACK}/Maps/evermore_side/map_evermore_side_voxels.bin.gz`);
+  const MAP = MAPS[stage.map];
+  const gz = readFileSync(`${PACK}/Maps/${MAP_DIR[stage.map]}/map_${MAP_DIR[stage.map]}_voxels.bin.gz`);
+  const mpb = metersPerBeat(stage.song);
   const grid = await LaneGrid.load("data:application/gzip;base64," + gz.toString("base64"), MAP.size_xyz, MAP.side.lane_z);
   const startX = MAP.spawn[0] + SCORE_MAP.startOffset;
   const goalX = stage.goalX ?? MAP.side.goal_x;
@@ -76,7 +77,7 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
   let slot = { time: 0, spb: baseSpb, songBar: 0, hold: false };
   let nextSongBar = 0;
   let heldBars = 0;
-  const playerBeat = () => (body.x - startX) / SCORE_MAP.metersPerBeat;
+  const playerBeat = () => (body.x - startX) / mpb;
   const newBar = (t: number) => {
     const d = decideBar(playerBeat(), nextSongBar);
     if (d.hold) heldBars++;
@@ -89,6 +90,8 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
   let falls = 0, landed = 0, jumpHold = 0, minMargin = Infinity, failedAt: number | null = null;
   let lastProgressX = body.x, lastProgressT = 0, stuckAt: number | null = null;
   let plan: ScoreTile | null = null;
+  let lastGround = body.x, lastOn = "";
+  let airTarget: number | null = null;
   let t = 0;
   for (; t < timeLimit && body.x < goalX; t += DT) {
     if (t >= slot.time + B * slot.spb) newBar(slot.time + B * slot.spb);
@@ -98,7 +101,7 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
     // 봇: 음악 위치(+1.5m)까지만 달린다. 앞 6m 안의 지금 색 타일에 "지금 뛰면 내려앉는지" 물리를 복사해 미리 돌려 보고,
     // 되면 그 타일 가운데로 몸을 맞추며 뛴다(계획). 아니면 걷고, 벽·구덩이 앞에서는 그냥 뛴다.
     const musicBeat = slot.hold ? (slot.songBar + 1) * B : slot.songBar * B + (t - slot.time) / slot.spb;
-    const targetX = startX + musicBeat * SCORE_MAP.metersPerBeat + 1.5;
+    const targetX = startX + musicBeat * mpb + 1.5;
     let move = !body.grounded || body.x < targetX ? 1 : 0; // 공중에서는 멈추지 않는다
     let jump = false;
     if (plan && body.grounded && !body.justLanded) plan = null;
@@ -111,17 +114,30 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
       }
       if (!jump && move) {
         const fx = Math.floor(body.x + PLAYER.width / 2 + 0.5);
-        const wall = grid.overlaps(fx, Math.floor(body.y), fx + 1, Math.floor(body.y) + 1);
+        const wall = grid.overlaps(fx, body.y + 0.05, fx + 1, body.y + PLAYER.height); // 머리 높이의 공중 블록도 벽
         const ex = Math.floor(body.x + PLAYER.width / 2 + 0.12); // 구덩이는 가장자리에 붙어서 뛴다
         const pit = grid.groundTop(ex) === null || (grid.groundTop(ex) ?? 0) < body.y - 2;
         jump = wall || pit;
+        if (pit) {
+          // 건너편 첫 발판(지면이 다시 나오는 구간)의 가운데를 공중 목표로 삼는다
+          let a = ex;
+          while (a < ex + 6 && (grid.groundTop(a) === null || (grid.groundTop(a) ?? 0) < body.y - 2)) a++;
+          let b = a;
+          while (b < a + 4 && grid.groundTop(b) !== null && (grid.groundTop(b) ?? 0) >= body.y - 2) b++;
+          airTarget = (a + b) / 2;
+        }
       }
     }
     if (plan) move = steer(body.x, plan);
+    else if (airTarget !== null) {
+      if (body.grounded && !jump) airTarget = null;
+      else move = Math.abs(airTarget - body.x) < 0.15 ? 0 : Math.sign(airTarget - body.x);
+    }
     if (jump) jumpHold = 0.3;
     body.update(DT, { move, jumpHeld: plan ? true : jumpHold > 0, jumpPressed: jump });
     jumpHold -= DT;
 
+    if (body.justLanded) { lastGround = body.x; lastOn = body.standingOn ? `타일 x${body.standingOn.x0}+${body.standingOn.len} y${body.standingOn.y}` : `지면 y${body.y}`; }
     if (body.justLanded && body.standingOn && !scored.has(body.standingOn.id)) {
       const s = body.standingOn;
       scored.add(s.id);
@@ -131,6 +147,7 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
       landed++;
     }
     if (body.y < MAP.side.kill_y) {
+      if (process.env.DBG) console.log(`  떨어진 곳 x=${body.x.toFixed(1)}, 마지막 착지 x=${lastGround.toFixed(1)} (${lastOn})`);
       const pit = MAP.side.pits.find(([a, b]) => body.x >= a - 1 && body.x <= b + 1);
       const rx = pit ? pit[0] - RESPAWN_BACK : MAP.spawn[0];
       body.teleport(rx, grid.groundTop(Math.floor(rx)) ?? MAP.spawn[1]);
@@ -154,7 +171,7 @@ export async function playStage(stage: StageDef, weights: Record<TileColor, numb
     else if (t - lastProgressT > 5 && stuckAt === null) stuckAt = +body.x.toFixed(1);
   }
   return {
-    stage: stage.id, cleared: body.x >= goalX, time: +t.toFixed(1), x: +body.x.toFixed(1), falls, landed,
+    stage: stage.id, tiles: tiles.length, cleared: body.x >= goalX, time: +t.toFixed(1), x: +body.x.toFixed(1), falls, landed,
     misses: keeper.breaks - falls, perfects: keeper.perfects, score: keeper.score, failLine: Math.round(failLineAt(t, F)),
     minMargin: Math.round(minMargin), failedAt, heldBars, stuckAt,
   };
