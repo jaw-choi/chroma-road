@@ -91,6 +91,8 @@ rmSync(shot, { force: true });
 const atIdx = process.argv.indexOf("--snap-at");
 const shotAt = atIdx > 0 ? Number(process.argv[atIdx + 1]) : 4500;
 const log = await runChrome(["--enable-logging=stderr", "--v=0", "--remote-debugging-port=0", "--window-size=1280,720"], 30000, /SELFTEST_ENCORE /, "?selftest", [{ atMs: shotAt, file: shot }]);
+// 테스트 모드(?test): 유예 시간이 지나도 실패하지 않는지(스테이지 2를 바로 열어 가만히 서 있기)
+const viewLog = await runChrome(["--enable-logging=stderr", "--v=0"], 40000, /SELFTEST_VIEW /, "?view=offenbach,8&test");
 // 음량 검사는 따로(게임을 시작하지 않는 ?audiotest)
 const audioLog = await runChrome(["--enable-logging=stderr", "--v=0", "--remote-debugging-port=0"], 40000, /SELFTEST_AUDIO /, "?audiotest");
 const errors = log.split("\n").filter((l) => /Uncaught|:ERROR:CONSOLE/.test(l));
@@ -109,6 +111,8 @@ const rm = mm ? JSON.parse(mm[1]) : {};
 const ms = log.match(/SELFTEST_SHOP (\{.*\})/);
 const rs = ms ? JSON.parse(ms[1]) : {};
 
+const mv = viewLog.match(/SELFTEST_VIEW (\{.*\})/);
+const rv = mv ? JSON.parse(mv[1]) : {};
 const checks = [
   ["오류 없음", errors.length === 0, errors.join(" | ")],
   ["로딩 5초 이내(클릭해서 시작까지)", r.loadMs > 0 && r.loadMs < 5000, `${r.loadMs}ms`],
@@ -153,6 +157,7 @@ const checks = [
   ["분위기 규칙(위험/보통/쾌조)", JSON.stringify(r.moodSamples) === JSON.stringify(["danger", "normal", "hot", "normal", "danger"]) && r.mood === "normal" && r.chordOn === true, `표본 ${r.moodSamples}, 지금 ${r.mood}, 화음=${r.chordOn}`],
   ["재시작하면 분위기 보통, 화음 다시 켜짐", rf.mood === "normal" && rf.chordOn === true, mf ? `mood=${rf.mood}, 화음=${rf.chordOn}` : "SELFTEST_FAIL 없음"],
   ["스테이지 3: 세 색 동작이 켜지고 파랑 기둥, 연습 구간은 파랑", rm.pillars > 0 && JSON.stringify(rm.mechanics) === JSON.stringify(["red", "yellow", "blue"]) && rm.practice?.every((c) => c === "blue"), mm ? `기둥 ${rm.pillars}개, 동작 ${rm.mechanics}, 연습 ${rm.practice}` : "SELFTEST_MAP 없음"],
+  ["테스트 모드(?test): 실패선 0, 유예 뒤에도 실패·위험 연출 없음", rv.stageId === "offenbach" && rv.stage === "play" && rv.failures === 0 && rv.failLine === 0 && rv.runTime > 11.4 && rv.mood !== "danger", mv ? `${rv.stageId} ${rv.runTime}초, stage=${rv.stage}, 실패 ${rv.failures}, 실패선 ${rv.failLine}, ${rv.mood}` : "SELFTEST_VIEW 없음"],
   ["오디오 실행 중", r.state === "running", r.state],
   ["음 이벤트 발생", Object.values(r.fired).every((n) => n > 0), JSON.stringify(r.fired)],
   ["소리 남", r.rms > 0.01, `rms=${r.rms}`],

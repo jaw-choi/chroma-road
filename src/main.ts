@@ -198,6 +198,8 @@ const meterFail = document.getElementById("meter-fail")!;
 const panel = document.getElementById("panel")!;
 const tip = document.getElementById("tip")!;
 const debugHud = new URLSearchParams(location.search).has("debug");
+/** 테스트 모드(?test): 실패선이 0이라 실패하지 않는다. 골까지 가기만 하면 클리어(스테이지·동작 확인용) */
+const testMode = new URLSearchParams(location.search).has("test");
 let popCount = 0; // 검증용: 띄운 점수 팝업 수
 
 /** 플레이어 머리 위에 떠올랐다 사라지는 글자(점수, Perfect, 족보, 실수) */
@@ -215,7 +217,7 @@ function popup(text: string, cls: string) {
 }
 
 const runTime = () => (conductor ? conductor.ctx.currentTime - runStart : 0);
-const failLineNow = () => failLineAt(runTime(), stageFail());
+const failLineNow = () => (testMode ? 0 : failLineAt(runTime(), stageFail()));
 
 // 리소스를 모두 불러온 뒤에만 시작할 수 있다. 위치 정보 없이 곡이 시작되면 첫 마디가 대기 루프로 흘러가기 때문.
 const startEl = document.getElementById("start")!;
@@ -445,7 +447,7 @@ renderer.setAnimationLoop((now) => {
     const debug = debugHud
       ? `<pre>마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1} · ${st.song.bpm} BPM × ${conductor.gear}\n${layers}\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits})\n실수 ${keeper.breaks} · 실패 ${failures}회 · 이펙트 ${fx.active}개</pre>`
       : "";
-    hud.innerHTML = `<b>${st.title}</b> · ${st.song.title} — ${st.song.composer}${conductor.gear !== 1 ? ` · 템포 ×${conductor.gear}` : ""}<br>지금 색 ${chip} · 점수 <b>${keeper.score}</b> · 콤보 ${keeper.combo} · 실패선 ${Math.ceil(failLineNow())} · 공명석 ${save.stones}<br><small>←→ 이동 · Space/↑ 점프${st.moves.includes("yellow") ? ` · Shift/X 대시${body?.dashCharge ? " (충전됨)" : ""}` : ""} · 1~4 악기 켜기/끄기${conductor.holding ? " · 대기 중: 앞으로 가면 곡이 이어집니다" : ""}</small>${debug}`;
+    hud.innerHTML = `${testMode ? '<span class="chip yellow">테스트 모드</span> ' : ""}<b>${st.title}</b> · ${st.song.title} — ${st.song.composer}${conductor.gear !== 1 ? ` · 템포 ×${conductor.gear}` : ""}<br>지금 색 ${chip} · 점수 <b>${keeper.score}</b> · 콤보 ${keeper.combo} · 실패선 ${Math.ceil(failLineNow())} · 공명석 ${save.stones}<br><small>←→ 이동 · Space/↑ 점프${st.moves.includes("yellow") ? ` · Shift/X 대시${body?.dashCharge ? " (충전됨)" : ""}` : ""} · 1~4 악기 켜기/끄기${conductor.holding ? " · 대기 중: 앞으로 가면 곡이 이어집니다" : ""}</small>${debug}`;
     hud.hidden = !panel.hidden; // 결과 화면과 겹치지 않게
     updateMeter();
   } else {
@@ -511,7 +513,7 @@ renderer.setAnimationLoop((now) => {
     }
     resolvePassedTiles();
     checkStage();
-    if (stage === "play" && conductor) setMood(moodOf(keeper.score, failLineNow(), keeper.combo, runTime()));
+    if (stage === "play" && conductor) setMood(moodOf(keeper.score, failLineNow(), keeper.combo, testMode ? 0 : runTime())); // 테스트 모드는 위험 없음(유예 시간 취급)
     updateTutorial();
     maxY = Math.max(maxY, body.y);
     player.root.position.set(body.x, body.y, MAP.side.lane_z);
@@ -550,6 +552,8 @@ if (view) {
     const vx = Number(x);
     body!.teleport(vx, laneGrid!.groundTop(Math.floor(vx)) ?? body!.y);
     [camX, camY] = [vx, body!.y];
+    // 검증용: 테스트 모드면 유예 시간이 지나도(점수 0이어도) 실패하지 않는지 남긴다
+    if (testMode) setTimeout(() => console.log("SELFTEST_VIEW " + JSON.stringify({ stage, failures, failLine: failLineNow(), runTime: +runTime().toFixed(1), stageId: curStage().id, mood })), (FAIL_LINE.graceSec + 3) * 1000);
   });
 }
 
