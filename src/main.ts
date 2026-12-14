@@ -7,7 +7,7 @@ import { Effects } from "./fx/effects";
 import { CAMERA, COLOR_RULE, FAIL_LINE, PLAYER, PROGRESSION, SCORE, SCORE_MAP, STEP_DRUM } from "./data/balance";
 import { failLineAt, HAND_LABEL, ScoreKeeper } from "./game/scoring";
 import { buy, canBuy, colorWeights, loadSave, scoreRules, stonesFor, storeSave, upgradeCost, UPGRADES, type UpgradeId } from "./game/save";
-import { ENCORE, RESPAWN_BACK, SHOP } from "./data/balance";
+import { ENCORE, RESPAWN_BACK, RESULT_DELAY_SEC, SHOP } from "./data/balance";
 import { ENCORES, STAGES } from "./game/stages";
 import { advanceTutorial, TUTORIAL_STEPS } from "./game/tutorial";
 import { MAPS, type MapId } from "./world/maps";
@@ -261,7 +261,7 @@ function checkStage() {
     // 클리어 연출: 골을 향해 주문(witch_cast_a, fx_events 규칙대로 빛 → 타격 시점에 마법탄 → 폭발) 뒤 엄지
     player?.playFor("witch_cast_a", clipSec("witch_cast_a"));
     fx.playEvent("witch_cast_a", body.x, body.y, MAP.side.lane_z, body.facing, hitTime("witch_cast_a"));
-    showResult(line, gained);
+    setTimeout(() => showResult(line, gained), RESULT_DELAY_SEC * 1000);
     return;
   }
   const line = failLineNow();
@@ -484,7 +484,11 @@ renderer.setAnimationLoop((now) => {
   }
   const px = body?.x ?? MAP.spawn[0];
   const py = body?.y ?? MAP.spawn[1];
-  camX += (px - camX) * Math.min(1, CAMERA.followRate * dt);
+  // 맵 밖(허공)이 보이지 않게 카메라 x를 맵 안으로 제한한다(플레이 줄 평면에서 보이는 폭 기준)
+  const halfW = CAMERA.distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+  const tx = THREE.MathUtils.clamp(px + CAMERA.lookAhead, halfW, Math.max(halfW, MAP.size_xyz[0] - halfW));
+  if (Math.abs(tx - camX) > CAMERA.snapDistance) [camX, camY] = [tx, py]; // 처음부터 다시 시작처럼 멀리 옮겨지면 바로 따라간다
+  camX += (tx - camX) * Math.min(1, CAMERA.followRate * dt);
   camY += (py - camY) * Math.min(1, CAMERA.followRate * dt);
   const lane = MAP.side.lane_z;
   camera.position.set(camX, camY + CAMERA.height, lane + CAMERA.distance);
@@ -552,7 +556,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
         const colorsBefore = ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length);
         keeper.score = 1500;
         nextToResolve = tiles.length; // 순간 이동으로 건너뛴 타일을 놓친 것으로 치지 않게
-        body!.teleport(goalX() + 0.5, body!.y);
+        body!.teleport(goalX() + 0.5, laneGrid!.groundTop(Math.floor(goalX() + 0.5)) ?? body!.y);
         setTimeout(() => {
           const gained = save.stones;
           const panelShown = !panel.hidden;
@@ -573,15 +577,15 @@ if (new URLSearchParams(location.search).has("selftest")) {
               const fxBefore = fx.spawned;
               keeper.score = 2500;
               nextToResolve = tiles.length;
-              body!.teleport(goalX() + 0.5, body!.y);
+              body!.teleport(goalX() + 0.5, laneGrid!.groundTop(Math.floor(goalX() + 0.5)) ?? body!.y);
               setTimeout(() => {
                 const line = failLineNow();
                 console.log("SELFTEST_ENCORE " + JSON.stringify({ stage, gained: save.stones - before, expected: stonesFor(2500, line) * ENCORE.stoneMult, encoreButton: document.getElementById("encore")?.textContent ?? null, nextButton: !!document.getElementById("next"), fxClear: fx.spawned - fxBefore, celebrated }));
-              }, 1500); // 클리어 연출(주문 타격 0.375초 + 마법탄 비행 0.67초 → 폭발)이 끝난 뒤
+              }, RESULT_DELAY_SEC * 1000 + 400); // 결과 화면이 뜬 뒤, 클리어 연출(주문 타격 0.375초 + 마법탄 비행 0.67초 → 폭발)이 끝난 뒤
 
             });
           }, 700);
-        }, 200);
+        }, RESULT_DELAY_SEC * 1000 + 300); // 결과 화면이 뜬 뒤
       }, (FAIL_LINE.restartDelaySec + 0.8) * 1000);
     }, 6500);
   });

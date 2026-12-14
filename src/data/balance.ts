@@ -27,6 +27,10 @@ export const CAMERA = {
   height: 4,
   /** 카메라가 플레이어를 따라가는 정도 (클수록 빨리 따라감) */
   followRate: 6,
+  /** 진행 방향(오른쪽)으로 미리 보여 주는 거리 (m) */
+  lookAhead: 2.5,
+  /** 이보다 멀리 순간 이동하면 카메라도 바로 옮긴다 (m) */
+  snapDistance: 15,
 };
 
 /** 악보를 맵에 펼치는 방식 */
@@ -176,3 +180,6 @@ export const ENCORE = {
 
 /** 떨어지면 빠진 구덩이 시작보다 이만큼 앞(m)에서 다시 시작 */
 export const RESPAWN_BACK = 2;
+
+/** 골에 닿은 뒤 결과 화면까지 기다리는 시간(초). 이동안 클리어 연출(주문 → 엄지)이 보인다 */
+export const RESULT_DELAY_SEC = 1.2;
