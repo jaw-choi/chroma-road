@@ -104,7 +104,7 @@ export function buildScoreTiles(
  * 색 동작에 맞춰 타일 모양을 바꾼다(그 마디의 활성 색일 때만 의미가 있다).
  * - 빨강: 빨강 마디에서 두 번째 빨강부터 앞 빨강보다 redStep칸 높게(튕겨야 닿음)
  * - 노랑: 노랑 마디의 구덩이 위 다리는 하나 걸러 하나만 남긴다(대시해야 건넘)
- * - 파랑: 구덩이 밖 파랑 타일은 지면에서 솟은 1칸 폭 기둥(음이 높을수록 높게, 벽 점프로 오름)
+ * - 파랑: 파랑 마디마다 굴뚝(떠 있는 왼쪽 벽 + 솟은 오른쪽 벽), 벽 점프로 올라 오른쪽 벽 위로
  */
 function shapeForMoves(tiles: ScoreTile[], bars: Map<number, ScoreTile[]>, barColors: TileColor[], grid: LaneGrid, moves: TileColor[], pitch: (midi: number) => number): ScoreTile[] {
   const drop = new Set<ScoreTile>();
@@ -124,16 +124,34 @@ function shapeForMoves(tiles: ScoreTile[], bars: Map<number, ScoreTile[]>, barCo
     if (want === "yellow" && moves.includes("yellow")) mine.filter((t) => t.overPit).forEach((t, i) => i % 2 === 1 && drop.add(t));
   }
   if (moves.includes("blue")) {
-    for (const t of tiles) {
-      if (t.color !== "blue" || t.overPit) continue;
-      const ground = grid.groundTop(t.x0);
-      if (ground === null) continue;
-      t.len = 1;
-      t.pillar = Math.round(MOVES.pillarMin + pitch(t.midi) * (MOVES.pillarMax - MOVES.pillarMin));
-      t.y = ground + t.pillar - 1;
+    // 파랑 마디 = 굴뚝: 첫 파랑 음은 떠 있는 왼쪽 벽, 마지막 파랑 음은 지면부터 솟은 오른쪽 벽. 그 사이를 벽 점프로 지그재그 올라
+    // 오른쪽 벽 윗면에 올라선다. 굴뚝 자리의 다른 타일과 그 마디의 나머지 파랑 음은 뺀다. 다른 마디의 파랑은 평평한 발판 그대로.
+    const W = MOVES.chimneyGap + 2;
+    const extra: ScoreTile[] = [];
+    for (const [b, list] of bars) {
+      if (barColors[b % barColors.length] !== "blue") continue;
+      const mine = list.filter((t) => t.color === "blue" && !drop.has(t));
+      if (!mine.length || mine.some((t) => t.overPit)) continue;
+      let left = -1;
+      let g = 0;
+      for (let x = mine[0].x0; x <= mine[0].x0 + 4 && left < 0; x++) {
+        const gs = Array.from({ length: W }, (_, k) => grid.groundTop(x + k));
+        if (gs.every((v) => v !== null && v === gs[0])) [left, g] = [x, gs[0]!];
+      }
+      if (left < 0) continue; // 평평한 자리가 없으면(구덩이·계단) 평평한 발판으로 둔다
+      const last = mine[mine.length - 1];
+      // 파랑 음이 하나뿐인 마디는 같은 음으로 왼쪽 벽을 하나 더 만든다(굴뚝은 항상 벽 두 개)
+      const first = mine.length > 1 ? mine[0] : { ...last };
+      if (first !== mine[0]) extra.push(first);
+      const H = Math.round(MOVES.chimneyMin + pitch(last.midi) * (MOVES.chimneyMax - MOVES.chimneyMin));
+      Object.assign(last, { x0: left + W - 1, len: 1, pillar: H, y: g + H - 1 });
+      Object.assign(first, { x0: left, len: 1, pillar: H - 1 - MOVES.chimneyEntry, y: g + H - 2 });
+      for (const t of tiles) if (t !== first && t !== last && t.x0 + t.len > left - 1 && t.x0 < left + W + 1) drop.add(t);
+      for (const t of mine) if (t !== first && t !== last) drop.add(t);
     }
+    tiles.push(...extra);
   }
-  const out = tiles.filter((t) => !drop.has(t));
+  const out = tiles.filter((t) => !drop.has(t)).sort((a, b) => a.x0 - b.x0); // 굴뚝이 x를 옮기므로 다시 x 순서로(놓침 판정이 x 순서를 씀)
   out.forEach((t, i) => (t.id = i));
   return out;
 }

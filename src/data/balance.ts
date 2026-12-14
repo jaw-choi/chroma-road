@@ -36,9 +36,12 @@ export const MOVES = {
   /** 노랑 대시: 속도 (m/s)와 시간 (초). 거리 ≈ 3m, 대시 중엔 떨어지지 않는다 */
   dashSpeed: 15,
   dashSec: 0.2,
-  /** 파랑 기둥: 지면에서 윗면까지 칸 수(음높이 단계별 최소~최대) */
-  pillarMin: 2,
-  pillarMax: 5,
+  /** 파랑 굴뚝(12/14 재설계): 파랑 마디마다 마주 선 벽 두 개. 오른쪽 벽 높이(칸)는 마디 마지막 음이 높을수록 높게 */
+  chimneyMin: 5,
+  chimneyMax: 7,
+  /** 두 벽 사이 빈칸 수. 왼쪽 벽은 지면에서 chimneyEntry칸 떠 있어 그 아래로 걸어 들어간다 */
+  chimneyGap: 3,
+  chimneyEntry: 2,
   /** 빨강 마디에서 앞 빨강 타일보다 이만큼(칸) 높게 놓는다(튕겨야 닿음). 지면 위 redMax칸까지 */
   redStep: 2,
   redMax: 5,

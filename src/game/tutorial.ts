@@ -34,5 +34,5 @@ export function advanceTutorial(step: number, s: TutorialState): number {
 export const MOVE_TIPS: Record<TileColor, string> = {
   red: "빨강 타일은 튕깁니다. 밟는 순간 Space를 누르고 있으면 더 높이 — 높은 빨강은 튕겨서 오르세요.",
   yellow: "노랑 타일을 밟으면 대시가 충전됩니다. 공중에서 Shift(또는 X)로 대시해 먼 곳까지 건너세요.",
-  blue: "파랑 기둥은 벽입니다. 기둥 쪽을 누르며 붙으면 미끄러지고, Space로 벽 점프 — 되풀이해 오르세요.",
+  blue: "파랑은 굴뚝입니다. 떠 있는 벽 아래로 들어가 벽에 붙고, Space로 반대 벽으로 점프 — 지그재그로 올라 꼭대기에 서세요.",
 };

@@ -185,6 +185,15 @@ export class PlatformerBody {
         return;
       }
     }
+    if (dy > 0 && this.platforms) {
+      // 떠 있는 파랑 벽 아랫면에 머리를 부딪힘(이미 겹쳐 있던 벽은 무시)
+      const p = this.platforms.pillarAt(...this.box(this.x, ny));
+      if (p && !this.platforms.pillarAt(...this.box(this.x, this.y))) {
+        this.y = Math.min(this.y, p.y + 1 - p.pillar - PLAYER.height - SKIN);
+        this.vy = 0;
+        return;
+      }
+    }
     if (!this.grid.overlaps(...this.box(this.x, ny))) {
       this.y = ny;
       return;
