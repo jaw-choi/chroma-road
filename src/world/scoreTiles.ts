@@ -115,6 +115,9 @@ export class TilePlatforms {
   }
 }
 
+/** 화면에 그리는 타일 판 두께 (m) */
+const TILE_THICKNESS = 0.5;
+
 export interface TileMeshes {
   group: THREE.Group;
   /** 색별 재질. 활성/비활성/예고 깜빡임은 불투명도로 표현한다. */
@@ -132,7 +135,12 @@ export async function buildTileMeshes(tiles: ScoreTile[], atlasUrl: string): Pro
   const rows = atlas.image.height / meta.tile_px;
   const group = new THREE.Group();
   const materials = {} as Record<TileColor, THREE.MeshBasicMaterial>;
-  const geo = new THREE.BoxGeometry(1, 1, 1);
+  // 위에서만 밟히는 발판이라 꽉 찬 블록 대신 얇은 판으로 그린다(옆으로 지나가도 벽을 뚫는 것처럼 보이지 않게). 윗면 높이는 판정과 같다.
+  const geo = new THREE.BoxGeometry(1, TILE_THICKNESS, 1);
+  // 옆면은 텍스처 윗부분만 써서 도트가 눌려 보이지 않게
+  const uv = geo.getAttribute("uv");
+  const normal = geo.getAttribute("normal");
+  for (let i = 0; i < uv.count; i++) if (normal.getY(i) === 0) uv.setY(i, 1 - (1 - uv.getY(i)) * TILE_THICKNESS);
   const m = new THREE.Matrix4();
 
   for (const color of COLORS) {
@@ -146,7 +154,7 @@ export async function buildTileMeshes(tiles: ScoreTile[], atlasUrl: string): Pro
     materials[color] = mat;
     const mesh = new THREE.InstancedMesh(geo, mat, count);
     let i = 0;
-    for (const t of mine) for (let x = t.x0; x < t.x0 + t.len; x++) mesh.setMatrixAt(i++, m.makeTranslation(x + 0.5, t.y + 0.5, 7.5));
+    for (const t of mine) for (let x = t.x0; x < t.x0 + t.len; x++) mesh.setMatrixAt(i++, m.makeTranslation(x + 0.5, t.y + 1 - TILE_THICKNESS / 2, 7.5));
     mesh.name = `tiles_${color}`;
     group.add(mesh);
   }
