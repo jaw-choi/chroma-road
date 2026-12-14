@@ -1,7 +1,7 @@
 // 시뮬레이터 공용: 스테이지의 실제 맵(충돌 격자)과 타일·색 순서를 게임과 같은 코드로 만든다.
 import { readFileSync } from "node:fs";
-import { COLOR_RULE, SCORE_MAP } from "../../src/data/balance";
-import { makeColorSchedule } from "../../src/game/colorSchedule";
+import { COLOR_RULE, MOVES, SCORE_MAP } from "../../src/data/balance";
+import { stageSchedule } from "../../src/game/colorSchedule";
 import type { StageDef } from "../../src/game/stages";
 import { MAP_DIR, MAPS, type MapId } from "../../src/world/maps";
 import { buildScoreTiles, type ScoreTile, type TileColor } from "../../src/world/scoreTiles";
@@ -34,7 +34,7 @@ export async function loadCourse(stage: StageDef, weights: Record<TileColor, num
   const grid = await loadGrid(stage.map);
   const startX = MAP.spawn[0] + SCORE_MAP.startOffset;
   const goalX = stage.goalX ?? MAP.side.goal_x;
-  const schedule = makeColorSchedule(BARS, weights, COLOR_RULE.seed);
-  const tiles = buildScoreTiles(stage.song, grid, startX, goalX - SCORE_MAP.endMargin, schedule, weights);
+  const schedule = stageSchedule(BARS, weights, COLOR_RULE.seed, stage.moves, MOVES.practiceBars);
+  const tiles = buildScoreTiles(stage.song, grid, startX, goalX - SCORE_MAP.endMargin, schedule, weights, stage.moves);
   return { stage, grid, tiles, schedule, startX, goalX };
 }

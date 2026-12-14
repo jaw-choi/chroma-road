@@ -32,3 +32,11 @@ export function makeColorSchedule(bars: number, weights: Record<TileColor, numbe
   }
   return out;
 }
+
+/** 스테이지의 마디별 활성 색: 처음 practiceBars마디는 새로 배우는 동작의 색(moves의 마지막), 나머지는 가중치 랜덤 */
+export function stageSchedule(bars: number, weights: Record<TileColor, number>, seed: number, moves: TileColor[], practiceBars: number): TileColor[] {
+  const out = makeColorSchedule(bars, weights, seed);
+  const learn = moves[moves.length - 1];
+  if (learn) for (let i = 0; i < practiceBars; i++) out[i] = learn;
+  return out;
+}

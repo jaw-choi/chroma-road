@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PROGRESSION, SCORE_MAP } from "../data/balance";
+import { MOVES, PROGRESSION, SCORE_MAP } from "../data/balance";
 import { makeColorSchedule } from "../game/colorSchedule";
 import type { Song, TrackId } from "../music/types";
 import type { LaneGrid } from "./voxel";
@@ -23,6 +23,8 @@ export interface ScoreTile {
   beat: number;
   /** 구덩이 위 다리 타일(그 마디 활성 색으로 칠한다) */
   overPit: boolean;
+  /** 파랑 기둥이면 지면부터 윗면까지 칸 수(아랫면 = y + 1 - pillar), 아니면 0 */
+  pillar: number;
 }
 
 /**
@@ -42,6 +44,7 @@ export function buildScoreTiles(
   endX: number,
   barColors: TileColor[],
   weights: Record<TileColor, number>,
+  moves: TileColor[] = [],
 ): ScoreTile[] {
   const M = SCORE_MAP;
   const B = PROGRESSION.beatsPerBar;
@@ -76,7 +79,7 @@ export function buildScoreTiles(
       lastGround = ground;
 
       const beat = loop * song.loopBeats + n.beat;
-      tiles.push({ id: tiles.length, x0, len, y: ground + levelOf(n.midi), color: "red", track: n.track, midi: n.midi, beat, overPit });
+      tiles.push({ id: tiles.length, x0, len, y: ground + levelOf(n.midi), color: "red", track: n.track, midi: n.midi, beat, overPit, pillar: 0 });
     }
   }
 
@@ -90,15 +93,58 @@ export function buildScoreTiles(
   }
   for (const [b, list] of bars) {
     const want = barColors[b % barColors.length];
+    // 연습 구간: 처음 마디들은 모든 타일이 새로 배우는 색
+    if (moves.length && b < MOVES.practiceBars) for (const t of list) t.color = want;
     if (!list.some((t) => t.color === want)) list[0].color = want;
   }
-  return tiles;
+  return shapeForMoves(tiles, bars, barColors, grid, moves, (midi) => (hi === lo ? 0 : (midi - lo) / (hi - lo)));
 }
+
+/**
+ * 색 동작에 맞춰 타일 모양을 바꾼다(그 마디의 활성 색일 때만 의미가 있다).
+ * - 빨강: 빨강 마디에서 두 번째 빨강부터 앞 빨강보다 redStep칸 높게(튕겨야 닿음)
+ * - 노랑: 노랑 마디의 구덩이 위 다리는 하나 걸러 하나만 남긴다(대시해야 건넘)
+ * - 파랑: 구덩이 밖 파랑 타일은 지면에서 솟은 1칸 폭 기둥(음이 높을수록 높게, 벽 점프로 오름)
+ */
+function shapeForMoves(tiles: ScoreTile[], bars: Map<number, ScoreTile[]>, barColors: TileColor[], grid: LaneGrid, moves: TileColor[], pitch: (midi: number) => number): ScoreTile[] {
+  const drop = new Set<ScoreTile>();
+  for (const [b, list] of bars) {
+    const want = barColors[b % barColors.length];
+    const mine = list.filter((t) => t.color === want);
+    if (want === "red" && moves.includes("red")) {
+      let prev: ScoreTile | null = null;
+      for (const t of mine) {
+        if (prev && !t.overPit) {
+          const ground = grid.groundTop(t.x0) ?? t.y;
+          t.y = Math.max(t.y, Math.min(prev.y + MOVES.redStep, ground + MOVES.redMax - 1));
+        }
+        prev = t;
+      }
+    }
+    if (want === "yellow" && moves.includes("yellow")) mine.filter((t) => t.overPit).forEach((t, i) => i % 2 === 1 && drop.add(t));
+  }
+  if (moves.includes("blue")) {
+    for (const t of tiles) {
+      if (t.color !== "blue" || t.overPit) continue;
+      const ground = grid.groundTop(t.x0);
+      if (ground === null) continue;
+      t.len = 1;
+      t.pillar = Math.round(MOVES.pillarMin + pitch(t.midi) * (MOVES.pillarMax - MOVES.pillarMin));
+      t.y = ground + t.pillar - 1;
+    }
+  }
+  const out = tiles.filter((t) => !drop.has(t));
+  out.forEach((t, i) => (t.id = i));
+  return out;
+}
+
 
 /** 한쪽 방향(위에서만 밟힘) 발판 판정. 아래에서 점프하면 통과한다. 활성 색 타일만 밟힌다. */
 export class TilePlatforms {
   /** 지금 밟을 수 있는 색. null이면 모든 색(음악 시작 전) */
   active: TileColor | null = null;
+  /** 동작이 켜진 색(스테이지마다 하나씩 늘어난다) */
+  mechanics = new Set<TileColor>();
 
   constructor(public tiles: ScoreTile[]) {}
 
@@ -112,6 +158,15 @@ export class TilePlatforms {
       if (fromY >= top - 1e-4 && toY <= top && (!best || top > best.y + 1)) best = t;
     }
     return best;
+  }
+
+  /** 상자와 겹치는 활성 파랑 기둥(옆과 아래에서도 막힌다) */
+  pillarAt(minX: number, minY: number, maxX: number, maxY: number): ScoreTile | null {
+    for (const t of this.tiles) {
+      if (!t.pillar || (this.active && t.color !== this.active)) continue;
+      if (maxX > t.x0 && minX < t.x0 + t.len && maxY > t.y + 1 - t.pillar && minY < t.y + 1 - 1e-4) return t;
+    }
+    return null;
   }
 }
 
@@ -142,13 +197,14 @@ export async function buildTileMeshes(tiles: ScoreTile[], atlasUrl: string): Pro
   const normal = geo.getAttribute("normal");
   for (let i = 0; i < uv.count; i++) if (normal.getY(i) === 0) uv.setY(i, 1 - (1 - uv.getY(i)) * TILE_THICKNESS);
   const m = new THREE.Matrix4();
+  const cube = new THREE.BoxGeometry(1, 1, 1);
 
   for (const color of COLORS) {
     const idx = meta.blocks.find((b) => b?.name === color)!.tile.side;
     const tex = atlas.clone();
     tex.repeat.set(1 / meta.atlas_cols, 1 / rows);
     tex.offset.set((idx % meta.atlas_cols) / meta.atlas_cols, 1 - (Math.floor(idx / meta.atlas_cols) + 1) / rows);
-    const mine = tiles.filter((t) => t.color === color);
+    const mine = tiles.filter((t) => t.color === color && !t.pillar);
     const count = mine.reduce((s, t) => s + t.len, 0);
     const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
     materials[color] = mat;
@@ -157,6 +213,16 @@ export async function buildTileMeshes(tiles: ScoreTile[], atlasUrl: string): Pro
     for (const t of mine) for (let x = t.x0; x < t.x0 + t.len; x++) mesh.setMatrixAt(i++, m.makeTranslation(x + 0.5, t.y + 1 - TILE_THICKNESS / 2, 7.5));
     mesh.name = `tiles_${color}`;
     group.add(mesh);
+    // 파랑 기둥: 지면부터 윗면까지 꽉 찬 블록을 쌓는다(옆이 막힌 벽이라서)
+    const pillars = tiles.filter((t) => t.color === color && t.pillar);
+    const cells = pillars.reduce((s, t) => s + t.pillar, 0);
+    if (cells) {
+      const stem = new THREE.InstancedMesh(cube, mat, cells);
+      let k = 0;
+      for (const t of pillars) for (let c = 0; c < t.pillar; c++) stem.setMatrixAt(k++, m.makeTranslation(t.x0 + 0.5, t.y - c + 0.5, 7.5));
+      stem.name = `pillars_${color}`;
+      group.add(stem);
+    }
   }
   return { group, materials };
 }

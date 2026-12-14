@@ -18,6 +18,32 @@ export const PLAYER = {
   coyoteSec: 0.1,
   /** 착지 직전에 누른 점프를 기억하는 시간 (초) */
   jumpBufferSec: 0.12,
+  /** 벽 미끄러지기: 공중에서 벽 쪽으로 누르면 낙하 속도를 이 이하로 (m/s) */
+  wallSlideSpeed: 3,
+  /** 벽 점프: 위로 초속, 벽 반대쪽으로 밀어내는 속도와 시간(그동안 입력 무시) */
+  wallJumpSpeed: 12,
+  wallKickSpeed: 7,
+  wallKickSec: 0.14,
+  /** 벽에서 떨어진 뒤에도 벽 점프가 되는 시간 (초) */
+  wallCoyoteSec: 0.1,
+};
+
+/** 색 동작(12/14 결정): 활성 색 타일을 밟으면 색마다 다른 동작이 일어난다 */
+export const MOVES = {
+  /** 빨강 튕김: 튀어 오르는 초속 (m/s). 점프 키를 누르고 있으면 high. 높이 = v²/2g ≈ 3.3m / 5.1m */
+  bounceLow: 14.5,
+  bounceHigh: 18,
+  /** 노랑 대시: 속도 (m/s)와 시간 (초). 거리 ≈ 3m, 대시 중엔 떨어지지 않는다 */
+  dashSpeed: 15,
+  dashSec: 0.2,
+  /** 파랑 기둥: 지면에서 윗면까지 칸 수(음높이 단계별 최소~최대) */
+  pillarMin: 2,
+  pillarMax: 5,
+  /** 빨강 마디에서 앞 빨강 타일보다 이만큼(칸) 높게 놓는다(튕겨야 닿음). 지면 위 redMax칸까지 */
+  redStep: 2,
+  redMax: 5,
+  /** 스테이지 처음 몇 마디는 새로 배우는 색만 나온다(연습 구간) */
+  practiceBars: 2,
 };
 
 export const CAMERA = {
@@ -159,15 +185,16 @@ export const TUTORIAL = {
  * 스테이지별 실패선 배율(FAIL_LINE × 배율). 곡마다 타일 수·점수 규모가 달라서 `npm run sim -- --search`로
  * 목표(실수 2번 ≥85% 통과, 4번 ≤20% 통과. 튜토리얼은 4번도 ≥80%)를 만족하는 구간의 가운데 값을 골랐다.
  */
+// 12/14 색 동작(연습 구간·높인 빨강·기둥)을 넣은 코스로 다시 맞춤(npm run sim -- --search의 목표 구간 가운데)
 export const STAGE_FAIL_SCALE: Record<string, number> = {
   tutorial: 0.23,
-  mozart: 4.02,
-  offenbach: 4.69,
-  grieg: 2.17,
+  mozart: 5.07,
+  offenbach: 4.88,
+  grieg: 4.34,
   // 앙코르(템포 1.25배): 목표는 한 단계 엄격하게(실수 1번 ≥85% 통과, 3번 ≤20% 통과)
-  "mozart-encore": 10.13,
-  "offenbach-encore": 10.94,
-  "grieg-encore": 5.91,
+  "mozart-encore": 12.76,
+  "offenbach-encore": 11.82,
+  "grieg-encore": 10.94,
 };
 
 /** 앙코르: 클리어한 스테이지를 더 빠르게 다시 해서 공명석을 더 받는다(분량 보강, 12/14 결정) */
