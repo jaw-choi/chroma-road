@@ -49,6 +49,16 @@ export const MOVES = {
   practiceBars: 2,
 };
 
+/** 박자 시각화: 박마다 활성 타일이 밝아졌다 줄고, 카메라가 살짝 내려앉는다(마디 첫 박은 더 크게) */
+export const BEAT_FX = {
+  /** 박 순간에 더하는 밝기(1 = 두 배) */
+  tileFlash: 0.6,
+  /** 박 안에서 줄어드는 빠르기(클수록 짧게 번쩍) */
+  decay: 7,
+  /** 마디 첫 박에 카메라가 내려앉는 거리 (m). 다른 박은 절반 */
+  camBump: 0.12,
+};
+
 export const CAMERA = {
   /** 플레이 줄(lane_z)에서 카메라까지 거리 (m) */
   distance: 18,

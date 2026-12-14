@@ -127,6 +127,7 @@ const checks = [
   ["악보 타일 생성(멜로디 음마다 1개)", r.tiles >= 12, `tiles=${r.tiles}, 빨/노/파=${r.tileColors}`],
   ["마디마다 활성 색 타일 보장", r.barsMissingActive === 0, `없는 마디 ${r.barsMissingActive}개`],
   ["활성 색 타일을 밟아 드럼 울림(자동 플레이)", r.stepHits > 0, `stepHits=${r.stepHits}`],
+  ["박자 시각화(활성 타일 박마다 번쩍, HUD 박자 점)", r.maxFlash > 1.3 && r.beatHud, `최대 밝기 ×${r.maxFlash}, 박자 점=${r.beatHud}`],
   ["멜로디는 밟아야 울림(자동 연주 꺼짐, 밟을 때마다 그 음)", r.autoMelody === false && r.stepNotes === r.stepHits && r.stepNotes > 0, `autoMelody=${r.autoMelody}, 음 ${r.stepNotes}/밟음 ${r.stepHits}`],
   // 시나리오: x≈15.5(곡 3박)까지 달린 뒤 멈춤 → 첫 두 마디는 연주, 셋째 마디(8박)부터 대기 루프
   ["앞으로 가면 곡 진행(2마디)", r.songBeat >= 7.99, `songBeat=${r.songBeat}`],
