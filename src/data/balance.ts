@@ -142,8 +142,10 @@ export const COLOR_RULE = {
   seed: 20261214,
   /** 비활성 색 타일의 불투명도 */
   inactiveOpacity: 0.22,
-  /** 마디의 마지막 몇 박 동안 다음 색을 깜빡여 예고할지 */
+  /** 마디의 마지막 몇 박 동안 다음 색을 깜빡여 예고할지. 이 동안은 다음 색 타일도 밟힌다(조금 일찍 도착해도 빠지지 않게) */
   warnBeats: 1,
+  /** 색이 바뀐 직후 이 박 수 동안은 이전 색 타일도 밟힌다(조금 늦게 도착해도 빠지지 않게) */
+  graceBeats: 0.25,
   /** 예고 깜빡임 속도 (초당 횟수) */
   warnBlinkHz: 6,
 };
@@ -227,12 +229,12 @@ export const TUTORIAL = {
 // 12/14 색 동작(연습 구간·높인 빨강·기둥)을 넣은 코스로 다시 맞춤(npm run sim -- --search의 목표 구간 가운데)
 export const STAGE_FAIL_SCALE: Record<string, number> = {
   tutorial: 0.23,
-  mozart: 5.07,
-  offenbach: 4.88,
+  mozart: 4.34,
+  offenbach: 4.02,
   grieg: 4.34,
   // 앙코르(템포 1.25배): 목표는 한 단계 엄격하게(실수 1번 ≥85% 통과, 3번 ≤20% 통과)
   "mozart-encore": 12.76,
-  "offenbach-encore": 11.82,
+  "offenbach-encore": 10.13,
   "grieg-encore": 10.94,
 };
 

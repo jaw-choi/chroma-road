@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { MOVES, PROGRESSION, SCORE_MAP } from "../data/balance";
+import { COLOR_RULE, MOVES, PROGRESSION, SCORE_MAP } from "../data/balance";
 import { makeColorSchedule } from "../game/colorSchedule";
 import type { Song, TrackId } from "../music/types";
 import type { LaneGrid } from "./voxel";
@@ -161,6 +161,10 @@ function shapeForMoves(tiles: ScoreTile[], bars: Map<number, ScoreTile[]>, barCo
 export class TilePlatforms {
   /** 지금 밟을 수 있는 색. null이면 모든 색(음악 시작 전) */
   active: TileColor | null = null;
+  /** 마디 경계 여유로 잠깐 같이 밟히는 색(다음 색 예고 중, 또는 바뀐 직후의 이전 색) */
+  also: TileColor | null = null;
+  /** 직전 마디의 활성 색. 굴뚝 벽은 오르는 데 시간이 걸려서 한 마디 늦게까지 점수로 인정한다 */
+  prev: TileColor | null = null;
   /** 동작이 켜진 색(스테이지마다 하나씩 늘어난다) */
   mechanics = new Set<TileColor>();
 
@@ -170,7 +174,7 @@ export class TilePlatforms {
   landing(minX: number, maxX: number, fromY: number, toY: number): ScoreTile | null {
     let best: ScoreTile | null = null;
     for (const t of this.tiles) {
-      if (this.active && t.color !== this.active) continue;
+      if (!this.solid(t)) continue;
       const top = t.y + 1;
       if (maxX <= t.x0 || minX >= t.x0 + t.len) continue;
       if (fromY >= top - 1e-4 && toY <= top && (!best || top > best.y + 1)) best = t;
@@ -178,14 +182,34 @@ export class TilePlatforms {
     return best;
   }
 
+  /** 지금 밟히는 타일인가. 굴뚝 벽은 오르는 중에 사라지지 않게 늘 막혀 있는 지형이다 */
+  solid(t: ScoreTile) {
+    return t.pillar > 0 || this.lit(t);
+  }
+
+  /** 지금 활성(밟거나 붙으면 소리·점수)인가 */
+  lit(t: ScoreTile) {
+    return !this.active || t.color === this.active || t.color === this.also || (t.pillar > 0 && t.color === this.prev);
+  }
+
   /** 상자와 겹치는 활성 파랑 기둥(옆과 아래에서도 막힌다) */
   pillarAt(minX: number, minY: number, maxX: number, maxY: number): ScoreTile | null {
     for (const t of this.tiles) {
-      if (!t.pillar || (this.active && t.color !== this.active)) continue;
+      if (!t.pillar || !this.solid(t)) continue;
       if (maxX > t.x0 && minX < t.x0 + t.len && maxY > t.y + 1 - t.pillar && minY < t.y + 1 - 1e-4) return t;
     }
     return null;
   }
+}
+
+/**
+ * 마디 경계 여유: 마디 끝 warnBeats 동안은 다음 색도, 바뀐 직후 graceBeats 동안은 이전 색도 밟힌다.
+ * beatInBar = 지금 마디에서 지난 박 수. 게임과 봇이 같이 쓴다.
+ */
+export function alsoColor(beatInBar: number, now: TileColor, next: TileColor, prev: TileColor): TileColor | null {
+  if (beatInBar >= PROGRESSION.beatsPerBar - COLOR_RULE.warnBeats && next !== now) return next;
+  if (beatInBar < COLOR_RULE.graceBeats && prev !== now) return prev;
+  return null;
 }
 
 /** 화면에 그리는 타일 판 두께 (m) */
@@ -235,7 +259,8 @@ export async function buildTileMeshes(tiles: ScoreTile[], atlasUrl: string): Pro
     const pillars = tiles.filter((t) => t.color === color && t.pillar);
     const cells = pillars.reduce((s, t) => s + t.pillar, 0);
     if (cells) {
-      const stem = new THREE.InstancedMesh(cube, mat, cells);
+      // 굴뚝 벽은 색과 상관없이 늘 막힌 지형이라 늘 불투명하게
+      const stem = new THREE.InstancedMesh(cube, new THREE.MeshBasicMaterial({ map: tex }), cells);
       let k = 0;
       for (const t of pillars) for (let c = 0; c < t.pillar; c++) stem.setMatrixAt(k++, m.makeTranslation(t.x0 + 0.5, t.y - c + 0.5, 7.5));
       stem.name = `pillars_${color}`;

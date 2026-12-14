@@ -5,7 +5,7 @@ import { PlatformerBody, type PlatformerInput } from "../actors/platformer";
 import { FAIL_LINE, PLAYER, PROGRESSION, RESPAWN_BACK, SCORE, STAR } from "../data/balance";
 import { failLineAt, ScoreKeeper } from "./scoring";
 import type { StageDef } from "./stages";
-import { metersPerBeat, TilePlatforms, type ScoreTile, type TileColor } from "../world/scoreTiles";
+import { alsoColor, metersPerBeat, TilePlatforms, type ScoreTile, type TileColor } from "../world/scoreTiles";
 import { MAPS } from "../world/maps";
 import type { LaneGrid } from "../world/voxel";
 
@@ -84,21 +84,38 @@ const climbPolicy = (s: ScoreTile): Policy => (b, i) => {
 /** 기둥은 윗면에 올라서야, 나머지는 닿기만 하면(착지·튕김) 성공 */
 const reached = (b: PlatformerBody, s: ScoreTile) => (s.pillar ? b.standingOn?.id === s.id : b.hitTile?.id === s.id);
 
+/** 시험 동안의 색 변화: 지금 색 now, 이전 색 prev, barLeft초 뒤 next로 바뀜. beatIn = 지금 마디에서 지난 박, spb = 1박(초) */
+export interface ColorTiming { now: TileColor; next: TileColor; prev: TileColor; barLeft: number; beatIn: number; spb: number }
+
+/** 시각 tt초 뒤의 활성 색과 여유 색을 platforms에 넣는다(게임과 같은 마디 경계 여유) */
+function applyColors(platforms: TilePlatforms, c: ColorTiming, tt: number) {
+  if (tt < c.barLeft) {
+    platforms.active = c.now;
+    platforms.prev = c.prev;
+    platforms.also = alsoColor(c.beatIn + tt / c.spb, c.now, c.next, c.prev);
+  } else {
+    platforms.active = c.next;
+    platforms.prev = c.now;
+    platforms.also = alsoColor((tt - c.barLeft) / c.spb, c.next, c.next, c.now);
+  }
+}
+
 /**
  * 조작(policy)대로 하면 타일 s에 닿는지 몸을 복사해 미리 돌려 본다.
  * 마디 경계(barLeft초 뒤)를 넘으면 활성 색이 next로 바뀐다고 보고 판정한다(사람이 깜빡임 예고를 보고 미리 뛰는 것).
  */
-export function trial(body: PlatformerBody, s: ScoreTile, policy: Policy, max: number, platforms: TilePlatforms, now: TileColor, next: TileColor, barLeft: number): boolean {
+export function trial(body: PlatformerBody, s: ScoreTile, policy: Policy, max: number, platforms: TilePlatforms, c: ColorTiming): boolean {
   const b = Object.assign(Object.create(Object.getPrototypeOf(body)), body) as PlatformerBody;
+  const [a0, s0, p0] = [platforms.active, platforms.also, platforms.prev];
   let ok = false;
   for (let i = 0; i < max; i++) {
-    platforms.active = i * DT < barLeft ? now : next;
+    applyColors(platforms, c, i * DT);
     b.update(DT, policy(b, i));
     if (reached(b, s)) { ok = true; break; }
     if ((b.justLanded && i > 0) || (b.hitTile && b.hitTile.id !== s.id && !b.hitTile.pillar)) break;
     if (b.y < s.y - s.pillar - 3) break;
   }
-  platforms.active = now;
+  [platforms.active, platforms.also, platforms.prev] = [a0, s0, p0];
   return ok;
 }
 
@@ -112,12 +129,12 @@ export function candidates(body: PlatformerBody, s: ScoreTile): [Policy, number]
   return out;
 }
 
-function findPlan(body: PlatformerBody, s: ScoreTile, platforms: TilePlatforms, now: TileColor, next: TileColor, barLeft: number): Plan | null {
-  for (const [policy, max] of candidates(body, s)) if (trial(body, s, policy, max, platforms, now, next, barLeft)) return { s, policy, i: 0, max };
+function findPlan(body: PlatformerBody, s: ScoreTile, platforms: TilePlatforms, c: ColorTiming): Plan | null {
+  for (const [policy, max] of candidates(body, s)) if (trial(body, s, policy, max, platforms, c)) return { s, policy, i: 0, max };
   return null;
 }
 
-export function playStage(stage: StageDef, course: Course, timeLimit = 240): { result: PlayResult; stars: Star[] } {
+export function playStage(stage: StageDef, course: Course, timeLimit = 240): { result: PlayResult; stars: Star[]; missed: ScoreTile[] } {
   const MAP = MAPS[stage.map];
   const mpb = metersPerBeat(stage.song);
   const { grid, startX, goalX, schedule, tiles } = course;
@@ -156,27 +173,41 @@ export function playStage(stage: StageDef, course: Course, timeLimit = 240): { r
   let airTarget: number | null = null;
   const stars: Star[] = [];
   let nextStarBeat = 0, landStars = 0; // 다음 별을 놓을 박, 마지막으로 땅을 디뎠을 때의 별 수(떨어지면 그 뒤 별은 버린다)
+  let prevActive = schedule[0];
+  // 반드시 밟아야 하는 타일: 그 마디의 활성 색(완주 루트). 봇은 이것을 순서대로 노린다
+  const required = tiles.filter((s) => s.color === schedule[Math.floor(s.beat / B) % BARS]).sort((a, b) => a.beat - b.beat);
+  const missed: ScoreTile[] = [];
   let t = 0;
   for (; t < timeLimit && body.x < goalX; t += DT) {
-    if (t >= slot.time + B * slot.spb) newBar(slot.time + B * slot.spb);
+    if (t >= slot.time + B * slot.spb) {
+      const was = schedule[slot.songBar % BARS];
+      newBar(slot.time + B * slot.spb);
+      if (schedule[slot.songBar % BARS] !== was) prevActive = was;
+    }
     const active = schedule[slot.songBar % BARS];
+    const beatIn = slot.hold ? 0 : (t - slot.time) / slot.spb;
+    const upcoming = schedule[sync.peek(playerBeat()) % BARS];
     platforms.active = active;
+    platforms.also = alsoColor(beatIn, active, upcoming, prevActive);
+    platforms.prev = prevActive;
 
     // 봇: 음악 위치(+2.5m)까지만 달린다. 앞 6m 안의 지금 색 타일에 "지금 뛰면 내려앉는지" 물리를 복사해 미리 돌려 보고,
     // 되면 그 타일 가운데로 몸을 맞추며 뛴다(계획). 아니면 걷고, 벽·구덩이 앞에서는 그냥 뛴다.
     const musicBeat = slot.hold ? (slot.songBar + 1) * B : slot.songBar * B + (t - slot.time) / slot.spb;
-    const targetX = startX + musicBeat * mpb + 2.5;
+    const targetX = startX + musicBeat * mpb + 1.5;
     if (t > 3) { posLag += Math.abs(playerBeat() - musicBeat); posN++; }
     let move = !body.grounded || body.x < targetX ? 1 : 0; // 공중에서는 멈추지 않는다
     let jump = false;
     let input: PlatformerInput | null = null;
     if (!plan && (body.grounded || frame % 4 === 0)) {
-      const barLeft = slot.time + B * slot.spb - t;
-      const upcoming = schedule[sync.peek(playerBeat()) % BARS];
-      for (const s of tiles) {
-        if ((s.color !== active && s.color !== upcoming) || s.x0 + s.len < body.x - 0.3 || s.x0 > body.x + 6) continue;
+      const c: ColorTiming = { now: active, next: upcoming, prev: prevActive, barLeft: slot.time + B * slot.spb - t, beatIn, spb: slot.spb };
+      // 다음 필수 타일을 먼저 노리고, 안 되면 그 앞의 밟히는 타일을 디딤돌로
+      const goal = required.find((s) => !scored.has(s.id) && s.x0 + s.len >= body.x - 0.3);
+      const pool = goal ? [goal, ...tiles.filter((s) => s !== goal)] : tiles;
+      for (const s of pool) {
+        if ((s.color !== active && s.color !== upcoming && !s.pillar) || s.x0 + s.len < body.x - 0.3 || s.x0 > body.x + 6) continue; // 굴뚝 벽은 색이 꺼져도 지형이라 넘어야 한다
         if (scored.has(s.id) && !(s.pillar && s.x0 > body.x)) continue; // 붙어서 점수만 받은 기둥은 아직 넘어야 한다
-        plan = findPlan(body, s, platforms, active, upcoming, barLeft);
+        plan = findPlan(body, s, platforms, c);
         if (plan) break;
       }
       if (!plan && body.grounded && move) {
@@ -232,19 +263,29 @@ export function playStage(stage: StageDef, course: Course, timeLimit = 240): { r
       lead.push(s.beat - songBeat);
     }
     if (body.y < MAP.side.kill_y) {
-      if (DBG) console.log(`  떨어진 곳 x=${body.x.toFixed(1)}, 마지막 착지 x=${lastGround.toFixed(1)} (${lastOn})`);
+      if (DBG) {
+        const g = required.find((r) => !scored.has(r.id) && r.x0 + r.len >= lastGround - 0.3);
+        console.log(`  떨어진 곳 x=${body.x.toFixed(1)}, 마지막 착지 x=${lastGround.toFixed(1)} (${lastOn}), 지금 색 ${active}, 곡마디 ${slot.songBar}, 다음 필수 ${g ? `x${g.x0} y${g.y} ${g.color} 마디 ${Math.floor(g.beat / B)}` : "-"}`);
+      }
       const pit = MAP.side.pits.find(([a, b]) => body.x >= a - 1 && body.x <= b + 1);
       const rx = pit ? pit[0] - RESPAWN_BACK : lastSafeX; // 게임과 같은 규칙
       body.teleport(rx, grid.groundTop(Math.floor(rx)) ?? MAP.spawn[1]);
       falls++;
       keeper.breakCombo();
       stars.length = landStars;
+      // 완주 루트 보정용: 떨어질 때 노리던 필수 타일도 '이어서 못 밟은 타일'로 본다
+      const g = required.find((r) => !scored.has(r.id) && r.x0 + r.len >= lastGround - 0.3);
+      if (g && !missed.includes(g)) missed.push(g);
       if (DBG) console.log(`추락 ${stage.id} t=${t.toFixed(1)} x=${body.x.toFixed(1)} → ${rx}`);
     }
     const back = body.x - PLAYER.width / 2;
     while (nextToResolve < tiles.length && tiles[nextToResolve].x0 + tiles[nextToResolve].len < back) {
       const s = tiles[nextToResolve++];
-      if (!scored.has(s.id) && s.color === active) {
+      if (!scored.has(s.id) && s.color === schedule[Math.floor(s.beat / B) % BARS] && !missed.includes(s)) {
+        missed.push(s);
+        if (DBG) console.log(`  필수 놓침 x${s.x0} y${s.y} 마디 ${Math.floor(s.beat / B)} / 곡마디 ${slot.songBar} 박 ${beatIn.toFixed(2)} 지금 색 ${active} 몸 x${body.x.toFixed(1)} y${body.y.toFixed(1)} 계획 ${plan ? `x${plan.s.x0}` : "-"}`);
+      }
+      if (!scored.has(s.id) && s.color === schedule[Math.floor(s.beat / B) % BARS] && platforms.lit(s)) {
         keeper.breakCombo();
         if (DBG) console.log(`놓침 ${stage.id} t=${t.toFixed(1)} 타일 x${s.x0}+${s.len} y${s.y} (지면 ${grid.groundTop(s.x0)}) 마디 ${Math.floor(s.beat / B)} 곡마디 ${slot.songBar} 몸 y${body.y.toFixed(1)}`);
       }
@@ -265,5 +306,47 @@ export function playStage(stage: StageDef, course: Course, timeLimit = 240): { r
     leadAbs: +(lead.reduce((a, b) => a + Math.abs(b), 0) / Math.max(1, lead.length)).toFixed(1),
     bounce: moves.bounce, dash: moves.dash, wall: moves.wall, pillars: tiles.filter((x) => x.pillar).length,
   };
-  return { result, stars };
+  return { result, stars, missed };
+}
+
+/**
+ * 완주 루트 보장: 봇이 필수 타일(그 마디의 활성 색)을 순서대로 밟아 보고, 이어서 밟을 수 없던 타일은 그 마디의 다른 색으로 바꿔
+ * 필수에서 뺀다(그 마디에 필수 타일이 하나는 남게). 놓침이 없어질 때까지 되풀이한다.
+ * 끝나면 "잘하는 플레이어가 놓치지 않고 한 번에 가는 루트"가 존재하고, 그 루트가 별 경로가 된다. tiles를 직접 고친다.
+ */
+export function fixRoute(stage: StageDef, course: Course, maxRounds = 6) {
+  const B = PROGRESSION.beatsPerBar;
+  const barColor = (s: ScoreTile) => course.schedule[Math.floor(s.beat / B) % course.schedule.length];
+  let recolored = 0;
+  const tried = new Set<number>(); // 대신 필수로 만들어 본 타일
+  let run = playStage(stage, course);
+  for (let round = 0; round < maxRounds && run.missed.length; round++) {
+    let changed = false;
+    for (const s of run.missed) {
+      const bar = Math.floor(s.beat / B);
+      const others = course.tiles.filter((t) => t !== s && Math.floor(t.beat / B) === bar && t.color === barColor(t));
+      if (s.pillar) {
+        if (DBG) console.log(`  루트 보정 못 함 ${stage.id} x${s.x0} y${s.y} 마디 ${bar} 굴뚝 벽`);
+        continue;
+      }
+      if (!others.length) {
+        // 그 마디의 마지막 필수 타일이면, 같은 마디에서 가장 낮은(지면에 가까운) 다른 타일을 대신 필수로 만든다
+        const alt = course.tiles
+          .filter((t) => t !== s && !t.pillar && Math.floor(t.beat / B) === bar && !tried.has(t.id))
+          .sort((a, b) => a.y - (course.grid.groundTop(a.x0) ?? a.y) - (b.y - (course.grid.groundTop(b.x0) ?? b.y)))[0];
+        if (!alt) {
+          if (DBG) console.log(`  루트 보정 못 함 ${stage.id} x${s.x0} y${s.y} 마디 ${bar} 대신할 타일 없음`);
+          continue;
+        }
+        alt.color = barColor(s);
+        tried.add(alt.id);
+      }
+      s.color = (["red", "yellow", "blue"] as TileColor[]).find((c) => c !== barColor(s) && c !== "blue")!;
+      recolored++;
+      changed = true;
+    }
+    if (!changed) break;
+    run = playStage(stage, course);
+  }
+  return { ...run, recolored };
 }

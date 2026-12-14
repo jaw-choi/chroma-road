@@ -141,7 +141,7 @@ export class PlatformerBody {
     if (!pillar && !this.grid.overlaps(a, b, c, d)) return;
     this.wallSide = move;
     this.vy = Math.max(this.vy, -PLAYER.wallSlideSpeed);
-    if (pillar && (was === 0 || this.wallTile !== pillar)) this.hitTile ??= pillar; // 파랑 기둥에 붙으면 탐
+    if (pillar && (was === 0 || this.wallTile !== pillar) && this.platforms!.lit(pillar)) this.hitTile ??= pillar; // 파랑 기둥에 붙으면 탐
     this.wallTile = pillar;
   }
 
@@ -171,7 +171,7 @@ export class PlatformerBody {
       const tile = this.platforms.landing(this.x - h, this.x + h, this.y, ny);
       if (tile && !this.grid.overlaps(...this.box(this.x, tile.y + 1))) {
         this.y = tile.y + 1;
-        if (tile !== was) this.hitTile = tile; // 서 있는 동안은 다시 치지 않는다
+        if (tile !== was && this.platforms.lit(tile)) this.hitTile = tile; // 서 있는 동안은 다시 치지 않는다(색이 꺼진 굴뚝 벽 위는 지형일 뿐)
         if (this.platforms.mechanics.has("red") && tile.color === "red") {
           // 빨강 튕김: 착지하자마자 튀어 오른다(점프 키를 누르고 있으면 더 높이)
           this.vy = this.jumpHeld ? MOVES.bounceHigh : MOVES.bounceLow;

@@ -30,7 +30,8 @@ export async function unreachableTiles(stage: StageDef): Promise<ScoreTile[]> {
       if (grid.overlaps(x - PLAYER.width / 2, y + 0.01, x + PLAYER.width / 2, y + PLAYER.height)) return false; // 벽 속
       const b = new PlatformerBody(x, y, grid, platforms);
       b.update(DT, { move: 0, jumpHeld: false, jumpPressed: false }); // 땅에 붙인다
-      return candidates(b, target).some(([policy, max]) => trial(b, target, policy, max, platforms, target.color, target.color, Infinity));
+      const c = { now: target.color, next: target.color, prev: target.color, barLeft: Infinity, beatIn: 1, spb: 1 };
+      return candidates(b, target).some(([policy, max]) => trial(b, target, policy, max, platforms, c));
     });
     if (!ok) out.push(target);
   }
@@ -40,8 +41,10 @@ export async function unreachableTiles(stage: StageDef): Promise<ScoreTile[]> {
 const results = [];
 for (const s of ALL_RUNS) {
   const t0 = performance.now();
-  const { result, stars } = playStage(s, await loadCourse(s));
-  results.push({ ...result, stars: stars.length, ms: Math.round(performance.now() - t0), unreachable: (await unreachableTiles(s)).map((t) => `x${t.x0}y${t.y}`).join(" ") || "-" });
+  const course = await loadCourse(s);
+  const { result, stars, missed } = playStage(s, course);
+  if (missed.length) console.error(`필수 놓침 ${s.id}: ${missed.map((m) => `x${m.x0} y${m.y} ${m.color}${m.pillar ? " 벽" : ""}`).join(", ")}`);
+  results.push({ ...result, stars: stars.length, recolored: course.recolored, missedReq: missed.length, ms: Math.round(performance.now() - t0), unreachable: (await unreachableTiles(s)).map((t) => `x${t.x0}y${t.y}`).join(" ") || "-" });
 }
 console.table(results);
 // 본 스테이지는 봇이 실패선 위로 끝까지 가야 한다. 앙코르는 거의 실수 없이 해야 깨는 판이라(시뮬레이터: 실수 0~1번이면 92~100% 통과)
@@ -51,6 +54,7 @@ const usedMove = (r: PlayResult) => {
   const learn = ALL_RUNS.find((x) => x.id === r.stage)!.moves.at(-1);
   return !learn || (learn === "red" ? r.bounce : learn === "yellow" ? r.dash : r.wall) > 0;
 };
-const bad = results.filter((r) => !r.cleared || r.unreachable !== "-" || !usedMove(r) || (r.failedAt !== null && !r.stage.endsWith("-encore")));
-console.log(bad.length ? `✗ 통과 못 하거나 닿을 수 없는 타일이 있는 판: ${bad.map((r) => r.stage).join(", ")}` : "✓ 본 스테이지는 봇이 실패선 위로 통과, 앙코르 포함 모든 판 끝까지 감, 닿을 수 없는 활성 색 타일 없음, 스테이지마다 새 동작(튕김·대시·벽 점프)을 씀");
+// 완주 루트: 루트 보정 뒤에는 봇이 필수 타일을 하나도 놓치지 않고 떨어지지도 않아야 한다(모든 판)
+const bad = results.filter((r) => r.missedReq > 0 || r.falls > 0 || !r.cleared || r.unreachable !== "-" || !usedMove(r) || (r.failedAt !== null && !r.stage.endsWith("-encore")));
+console.log(bad.length ? `✗ 통과 못 하거나 닿을 수 없는 타일이 있는 판: ${bad.map((r) => r.stage).join(", ")}` : "✓ 모든 판에 놓침·추락 없는 완주 루트가 있음, 본 스테이지는 봇이 실패선 위로 통과, 앙코르 포함 모든 판 끝까지 감, 닿을 수 없는 활성 색 타일 없음, 스테이지마다 새 동작(튕김·대시·벽 점프)을 씀");
 process.exitCode = bad.length ? 1 : 0;

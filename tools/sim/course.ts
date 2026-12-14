@@ -6,6 +6,7 @@ import type { StageDef } from "../../src/game/stages";
 import { MAP_DIR, MAPS, type MapId } from "../../src/world/maps";
 import { buildScoreTiles, type ScoreTile, type TileColor } from "../../src/world/scoreTiles";
 import { LaneGrid } from "../../src/world/voxel";
+import { fixRoute } from "../../src/game/routeBot";
 
 const PACK = "./[리소스팩] 넷마블네오-2026 인턴십 AI 활용 테스트 전형/넷마블네오-2026 인턴십 AI 활용 테스트 전형 리소스팩";
 export const BARS = 64;
@@ -27,6 +28,8 @@ export interface Course {
   schedule: TileColor[];
   startX: number;
   goalX: number;
+  /** 완주 루트 보정으로 색을 바꾼 타일 수 */
+  recolored?: number;
 }
 
 export async function loadCourse(stage: StageDef, weights: Record<TileColor, number> = COLOR_RULE.weights): Promise<Course> {
@@ -36,5 +39,7 @@ export async function loadCourse(stage: StageDef, weights: Record<TileColor, num
   const goalX = stage.goalX ?? MAP.side.goal_x;
   const schedule = stageSchedule(BARS, weights, COLOR_RULE.seed, stage.moves, MOVES.practiceBars);
   const tiles = buildScoreTiles(stage.song, grid, startX, goalX - SCORE_MAP.endMargin, schedule, weights, stage.moves);
-  return { stage, grid, tiles, schedule, startX, goalX };
+  const course = { stage, grid, tiles, schedule, startX, goalX };
+  // 게임과 같게: 완주 루트 보장(이어서 못 밟는 필수 타일은 색을 바꿈)
+  return { ...course, recolored: fixRoute(stage, course).recolored };
 }
