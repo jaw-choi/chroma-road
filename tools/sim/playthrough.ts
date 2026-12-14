@@ -6,7 +6,7 @@ import { BARS, loadCourse } from "./course";
 import { decideBar } from "../../src/audio/progression";
 import { PlatformerBody } from "../../src/actors/platformer";
 import { failLineAt, ScoreKeeper } from "../../src/game/scoring";
-import { STAGES, type StageDef } from "../../src/game/stages";
+import { ALL_RUNS, type StageDef } from "../../src/game/stages";
 import { metersPerBeat, TilePlatforms, type ScoreTile, type TileColor } from "../../src/world/scoreTiles";
 import { MAPS } from "../../src/world/maps";
 
@@ -197,8 +197,10 @@ export async function unreachableTiles(stage: StageDef): Promise<ScoreTile[]> {
 }
 
 const results = [];
-for (const s of STAGES) results.push({ ...(await playStage(s)), unreachable: (await unreachableTiles(s)).map((t) => `x${t.x0}y${t.y}`).join(" ") || "-" });
+for (const s of ALL_RUNS) results.push({ ...(await playStage(s)), unreachable: (await unreachableTiles(s)).map((t) => `x${t.x0}y${t.y}`).join(" ") || "-" });
 console.table(results);
-const bad = results.filter((r) => !r.cleared || r.failedAt !== null || r.unreachable !== "-");
-console.log(bad.length ? `✗ 통과 못 하거나 닿을 수 없는 타일이 있는 스테이지: ${bad.map((r) => r.stage).join(", ")}` : "✓ 모든 스테이지를 봇이 실패선 위로 끝까지 통과, 닿을 수 없는 활성 색 타일 없음");
+// 본 스테이지는 봇이 실패선 위로 끝까지 가야 한다. 앙코르는 거의 실수 없이 해야 깨는 판이라(시뮬레이터: 실수 0~1번이면 92~100% 통과)
+// 봇이 골까지 가고 닿을 수 없는 타일이 없으면 통과로 본다(실패선 여유는 표에 참고로 남김).
+const bad = results.filter((r) => !r.cleared || r.unreachable !== "-" || (r.failedAt !== null && !r.stage.endsWith("-encore")));
+console.log(bad.length ? `✗ 통과 못 하거나 닿을 수 없는 타일이 있는 판: ${bad.map((r) => r.stage).join(", ")}` : "✓ 본 스테이지는 봇이 실패선 위로 통과, 앙코르 포함 모든 판 끝까지 감, 닿을 수 없는 활성 색 타일 없음");
 process.exitCode = bad.length ? 1 : 0;

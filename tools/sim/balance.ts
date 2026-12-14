@@ -1,11 +1,11 @@
-// 실패선 밸런스 시뮬레이터(Node). 스테이지마다 실제 맵·곡으로 만든 타일(게임과 같은 코드)을 음악과 나란히(기어 1.0) 지나가며
+// 실패선 밸런스 시뮬레이터(Node). 본 스테이지와 앙코르를 모두 검사한다. 스테이지마다 실제 맵·곡으로 만든 타일(게임과 같은 코드)을 음악과 나란히(기어 1.0) 지나가며
 // "Perfect 70% 플레이어가 무작위 위치에서 k번 실수"하는 판을 여러 번 돌려 통과율을 잰다.
 // 목표: 본 스테이지는 실수 2번 통과율 >= 85%, 4번 <= 20%. 튜토리얼은 실수 4번도 80% 이상 통과(죽으면서 배우는 곳).
 // 실행: npm run sim (현재 값 확인, 목표 미달이면 실패 코드), npm run sim -- --search (스테이지별 실패선 배율 탐색)
 import { COLOR_RULE, FAIL_LINE, PROGRESSION, SCORE } from "../../src/data/balance";
 import { colorWeights, freshSave, scoreRules, stonesFor, type SaveData } from "../../src/game/save";
 import { failLineAt, ScoreKeeper } from "../../src/game/scoring";
-import { STAGES, type StageDef } from "../../src/game/stages";
+import { ALL_RUNS, STAGES, type StageDef } from "../../src/game/stages";
 import { BARS, loadCourse, type Course } from "./course";
 
 const TRIALS = 300;
@@ -64,22 +64,22 @@ export function passRates(c: Course, F = FAIL_LINE, S = SCORE) {
   return { rates, stones: stones / TRIALS };
 }
 
-const meetsTarget = (stage: StageDef, p: number[]) => (stage.tutorial ? p[4] >= 0.8 : p[2] >= 0.85 && p[4] <= 0.2);
+const meetsTarget = (stage: StageDef, p: number[]) => (stage.tutorial ? p[4] >= 0.8 : stage.encore ? p[1] >= 0.85 && p[3] <= 0.2 : p[2] >= 0.85 && p[4] <= 0.2);
 const fmt = (p: number[]) => p.map((x) => (x * 100).toFixed(0).padStart(3) + "%").join(" ");
 
 let allOk = true;
-console.log(`Perfect ${PERFECT_RATE * 100}% 플레이어, 판마다 ${TRIALS}번. 목표: 실수 2번 ≥85% 통과·4번 ≤20% 통과(튜토리얼은 4번도 ≥80%)`);
-for (const stage of STAGES) {
+console.log(`Perfect ${PERFECT_RATE * 100}% 플레이어, 판마다 ${TRIALS}번. 목표: 실수 2번 ≥85% 통과·4번 ≤20% 통과(튜토리얼은 4번도 ≥80%, 앙코르는 1번 ≥85%·3번 ≤20%)`);
+for (const stage of ALL_RUNS) {
   const c = await loadCourse(stage);
   const perfect = simulate(c, new Set(), scaled(stage.failScale));
   const { rates, stones } = passRates(c, scaled(stage.failScale));
   const ok = meetsTarget(stage, rates);
   allOk &&= ok;
-  console.log(`${stage.id.padEnd(9)} 배율 ${String(stage.failScale).padEnd(5)} 완벽 ${String(perfect.score).padStart(5)}점 / 곡 끝 실패선 ${perfect.fail.toFixed(0).padStart(4)}, 밟을 타일 ${perfect.landable}개, ${perfect.end.toFixed(0)}초 | 실수 0~4 통과율 ${fmt(rates)} | 공명석 ${stones.toFixed(1)} ${ok ? "✓" : "✗ 목표 미달"}`);
+  console.log(`${stage.id.padEnd(16)} 배율 ${String(stage.failScale).padEnd(5)} 완벽 ${String(perfect.score).padStart(5)}점 / 곡 끝 실패선 ${perfect.fail.toFixed(0).padStart(4)}, 밟을 타일 ${perfect.landable}개, ${perfect.end.toFixed(0)}초 | 실수 0~4 통과율 ${fmt(rates)} | 공명석 ${stones.toFixed(1)} ${ok ? "✓" : "✗ 목표 미달"}`);
 
   if (process.argv.includes("--search")) {
     const okScales: number[] = [];
-    for (let s = 0.2; s <= 12; s *= 1.08) {
+    for (let s = 0.2; s <= 20; s *= 1.08) {
       if (meetsTarget(stage, passRates(c, scaled(s)).rates)) okScales.push(+s.toFixed(2));
     }
     console.log(okScales.length ? `   → 목표 충족 배율 ${okScales[0]} ~ ${okScales[okScales.length - 1]} (가운데 ${okScales[Math.floor(okScales.length / 2)]})` : "   → 목표를 만족하는 배율 없음");

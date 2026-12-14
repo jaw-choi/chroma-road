@@ -1,4 +1,4 @@
-import { STAGE_FAIL_SCALE, TUTORIAL } from "../data/balance";
+import { ENCORE, STAGE_FAIL_SCALE, TUTORIAL } from "../data/balance";
 import { CANON } from "../music/canon";
 import { GRIEG } from "../music/grieg";
 import { MOZART } from "../music/mozart";
@@ -17,11 +17,24 @@ export interface StageDef {
   /** 실패선 배율 */
   failScale: number;
   tutorial: boolean;
+  /** 앙코르(템포 ENCORE.tempo배, 공명석 ENCORE.stoneMult배) */
+  encore: boolean;
 }
 
 export const STAGES: StageDef[] = [
-  { id: "tutorial", title: "튜토리얼", song: CANON, map: "evermore", goalX: TUTORIAL.goalX, failScale: STAGE_FAIL_SCALE.tutorial, tutorial: true },
-  { id: "mozart", title: "스테이지 1", song: MOZART, map: "evermore", goalX: null, failScale: STAGE_FAIL_SCALE.mozart, tutorial: false },
-  { id: "offenbach", title: "스테이지 2", song: OFFENBACH, map: "sands", goalX: null, failScale: STAGE_FAIL_SCALE.offenbach, tutorial: false },
-  { id: "grieg", title: "스테이지 3", song: GRIEG, map: "witch", goalX: null, failScale: STAGE_FAIL_SCALE.grieg, tutorial: false },
+  { id: "tutorial", title: "튜토리얼", song: CANON, map: "evermore", goalX: TUTORIAL.goalX, failScale: STAGE_FAIL_SCALE.tutorial, tutorial: true, encore: false },
+  { id: "mozart", title: "스테이지 1", song: MOZART, map: "evermore", goalX: null, failScale: STAGE_FAIL_SCALE.mozart, tutorial: false, encore: false },
+  { id: "offenbach", title: "스테이지 2", song: OFFENBACH, map: "sands", goalX: null, failScale: STAGE_FAIL_SCALE.offenbach, tutorial: false, encore: false },
+  { id: "grieg", title: "스테이지 3", song: GRIEG, map: "witch", goalX: null, failScale: STAGE_FAIL_SCALE.grieg, tutorial: false, encore: false },
 ];
+
+/** 스테이지의 앙코르판: 같은 맵·곡을 기본 템포만 올려서 */
+export const ENCORES: Record<string, StageDef> = Object.fromEntries(
+  STAGES.filter((s) => !s.tutorial).map((s) => [
+    s.id,
+    { ...s, id: `${s.id}-encore`, title: `${s.title} 앙코르`, song: { ...s.song, bpm: s.song.bpm * ENCORE.tempo }, failScale: STAGE_FAIL_SCALE[`${s.id}-encore`], encore: true },
+  ]),
+);
+
+/** 시뮬레이터·봇이 검사할 모든 판(본 스테이지 + 앙코르) */
+export const ALL_RUNS: StageDef[] = [...STAGES, ...Object.values(ENCORES)];

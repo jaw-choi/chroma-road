@@ -160,6 +160,18 @@ export const STAGE_FAIL_SCALE: Record<string, number> = {
   mozart: 4.02,
   offenbach: 4.69,
   grieg: 2.17,
+  // 앙코르(템포 1.25배): 목표는 한 단계 엄격하게(실수 1번 ≥85% 통과, 3번 ≤20% 통과)
+  "mozart-encore": 10.13,
+  "offenbach-encore": 10.94,
+  "grieg-encore": 5.91,
+};
+
+/** 앙코르: 클리어한 스테이지를 더 빠르게 다시 해서 공명석을 더 받는다(분량 보강, 12/14 결정) */
+export const ENCORE = {
+  /** 기본 템포 배율 */
+  tempo: 1.25,
+  /** 공명석 배율 */
+  stoneMult: 2,
 };
 
 /** 떨어지면 빠진 구덩이 시작보다 이만큼 앞(m)에서 다시 시작 */
