@@ -6,8 +6,8 @@ import { Character } from "./actors/character";
 import { CAMERA, COLOR_RULE, FAIL_LINE, PLAYER, PROGRESSION, SCORE, SCORE_MAP, STEP_DRUM } from "./data/balance";
 import { failLineAt, HAND_LABEL, ScoreKeeper } from "./game/scoring";
 import { buy, canBuy, colorWeights, loadSave, scoreRules, stonesFor, storeSave, upgradeCost, UPGRADES, type UpgradeId } from "./game/save";
-import { RESPAWN_BACK, SHOP } from "./data/balance";
-import { STAGES } from "./game/stages";
+import { ENCORE, RESPAWN_BACK, SHOP } from "./data/balance";
+import { ENCORES, STAGES } from "./game/stages";
 import { advanceTutorial, TUTORIAL_STEPS } from "./game/tutorial";
 import { MAPS, type MapId } from "./world/maps";
 import { buildScoreTiles, buildTileMeshes, metersPerBeat, TilePlatforms, type ScoreTile, type TileColor, type TileMeshes } from "./world/scoreTiles";
@@ -84,7 +84,8 @@ let colorChanges = 0;
 let onGridHits = 0; // 격자에 0.03초 이내로 맞춘 착지 수
 let keeper = new ScoreKeeper(scoreRules(save));
 let stageIdx = save.tutorialDone ? 1 : 0; // 처음이면 튜토리얼부터
-const curStage = () => STAGES[stageIdx];
+let encoreMode = false; // 클리어한 스테이지를 앙코르(템포 1.25배, 공명석 2배)로 하는 중
+const curStage = () => (encoreMode ? ENCORES[STAGES[stageIdx].id] : STAGES[stageIdx]);
 const goalX = () => curStage().goalX ?? MAP.side.goal_x;
 /** 이번 스테이지의 실패선(스테이지 배율 반영) */
 const stageFail = () => ({ ...FAIL_LINE, rate: FAIL_LINE.rate * curStage().failScale, accel: FAIL_LINE.accel * curStage().failScale });
@@ -227,7 +228,7 @@ function checkStage() {
   if (body.x >= goalX()) {
     stage = "cleared";
     const line = failLineNow();
-    const gained = stonesFor(keeper.score, line);
+    const gained = stonesFor(keeper.score, line) * (curStage().encore ? ENCORE.stoneMult : 1);
     save.stones += gained;
     save.clears++;
     save.best = Math.max(save.best, keeper.score);
@@ -266,9 +267,10 @@ function showResult(line: number, gained: number) {
   panel.innerHTML = `<h2>${curStage().title} 클리어!</h2>
     <p>점수 <b>${keeper.score}</b> (실패선 ${Math.ceil(line)}) · Perfect ${keeper.perfects} · 실수 ${keeper.breaks}<br>
     화음 ${h.chord} · 아르페지오 ${h.arpeggio} · 코다 ${h.coda}</p>
-    <p>공명석 <b>+${gained}</b> (보유 ${save.stones}) — 실패선을 넘긴 점수 ${SHOP.pointsPerStone}점마다 1개</p>
+    <p>공명석 <b>+${gained}</b> (보유 ${save.stones}) — 실패선을 넘긴 점수 ${SHOP.pointsPerStone}점마다 1개${curStage().encore ? ` × 앙코르 ${ENCORE.stoneMult}배` : ""}</p>
     <div class="shop">${rows}</div>
     ${next ? `<button id="next">다음: ${next.title}</button>` : ""}
+    ${curStage().tutorial ? "" : `<button id="encore">앙코르${curStage().encore ? " 다시" : ""} — 템포 ×${ENCORE.tempo}, 공명석 ×${ENCORE.stoneMult}</button>`}
     <button id="retry">다시 하기</button>`;
   panel.hidden = false;
   for (const u of UPGRADES) {
@@ -281,6 +283,11 @@ function showResult(line: number, gained: number) {
   document.getElementById("retry")!.addEventListener("click", () => void startRun());
   document.getElementById("next")?.addEventListener("click", () => {
     stageIdx++;
+    encoreMode = false;
+    void startRun();
+  });
+  document.getElementById("encore")?.addEventListener("click", () => {
+    encoreMode = true;
     void startRun();
   });
 }
@@ -498,8 +505,18 @@ if (new URLSearchParams(location.search).has("selftest")) {
             console.log("SELFTEST_SHOP " + JSON.stringify({ hasNext, stageAfter: curStage().id, tutorialDone: stored?.tutorialDone, panelShown, gained, afterBuy, storedRed: stored?.levels?.red, storedStones: stored?.stones, colorsBefore, colorsAfter: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), stage, panelHidden: panel.hidden, barsMissingActive: barsMissingActive() }));
             // 맵 전환: 스테이지 3(밤의 숲)으로 바로 넘어가 맵·배경·타일이 바뀌는지
             stageIdx = STAGES.length - 1;
+            encoreMode = true;
             void startRun().then(() => {
               console.log("SELFTEST_MAP " + JSON.stringify({ stageId: curStage().id, mapId, mapStatus, night: (scene.background as THREE.Color).getHex() === 0x1c2340, tiles: tiles.length, barsMissingActive: barsMissingActive(), bodyX: +body!.x.toFixed(1), song: curStage().song.id, bpm: curStage().song.bpm }));
+              // 앙코르 강제 클리어: 공명석이 2배로 들어오는지, 결과 화면에 앙코르 다시 버튼이 있는지
+              const before = save.stones;
+              keeper.score = 2500;
+              nextToResolve = tiles.length;
+              body!.teleport(goalX() + 0.5, body!.y);
+              setTimeout(() => {
+                const line = failLineNow();
+                console.log("SELFTEST_ENCORE " + JSON.stringify({ stage, gained: save.stones - before, expected: stonesFor(2500, line) * ENCORE.stoneMult, encoreButton: document.getElementById("encore")?.textContent ?? null, nextButton: !!document.getElementById("next") }));
+              }, 200);
 
             });
           }, 700);

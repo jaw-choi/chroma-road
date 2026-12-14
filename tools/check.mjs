@@ -90,7 +90,7 @@ const shot = resolve("dist/check.png");
 rmSync(shot, { force: true });
 const atIdx = process.argv.indexOf("--snap-at");
 const shotAt = atIdx > 0 ? Number(process.argv[atIdx + 1]) : 4500;
-const log = await runChrome(["--enable-logging=stderr", "--v=0", "--remote-debugging-port=0", "--window-size=1280,720"], 30000, /SELFTEST_MAP /, "?selftest", [{ atMs: shotAt, file: shot }]);
+const log = await runChrome(["--enable-logging=stderr", "--v=0", "--remote-debugging-port=0", "--window-size=1280,720"], 30000, /SELFTEST_ENCORE /, "?selftest", [{ atMs: shotAt, file: shot }]);
 // 음량 검사는 따로(게임을 시작하지 않는 ?audiotest)
 const audioLog = await runChrome(["--enable-logging=stderr", "--v=0", "--remote-debugging-port=0"], 40000, /SELFTEST_AUDIO /, "?audiotest");
 const errors = log.split("\n").filter((l) => /Uncaught|:ERROR:CONSOLE/.test(l));
@@ -102,6 +102,8 @@ const rf = mf ? JSON.parse(mf[1]) : {};
 const share = (c) => (c ? c[0] / (c[0] + c[1] + c[2]) : 0);
 const ma = audioLog.match(/SELFTEST_AUDIO (\[.*\])/);
 const songsAudio = ma ? JSON.parse(ma[1]) : [];
+const me = log.match(/SELFTEST_ENCORE (\{.*\})/);
+const re = me ? JSON.parse(me[1]) : {};
 const mm = log.match(/SELFTEST_MAP (\{.*\})/);
 const rm = mm ? JSON.parse(mm[1]) : {};
 const ms = log.match(/SELFTEST_SHOP (\{.*\})/);
@@ -138,7 +140,8 @@ const checks = [
   ["튜토리얼 클리어 → 다음 스테이지로", rs.hasNext && rs.stageAfter === "mozart" && rs.colorsAfter?.reduce((a, b) => a + b, 0) >= 40 && rs.tutorialDone === true && rs.stage === "play" && rs.panelHidden, `next=${rs.hasNext}, stage=${rs.stageAfter}(타일 ${rs.colorsAfter?.reduce((a, b) => a + b, 0)}개), tutorialDone=${rs.tutorialDone}`],
   ["업그레이드 반영: 빨강 비율 증가, 활성 색 보장 유지", share(rs.colorsAfter) > share(rs.colorsBefore) && rs.barsMissingActive === 0, `빨/노/파 ${rs.colorsBefore}→${rs.colorsAfter}, 누락 마디 ${rs.barsMissingActive}`],
   ["모든 곡 음량: 피크 < 0.95, 소리 남(오프라인 렌더링, 1.5배)", songsAudio.length >= 4 && songsAudio.every((x) => x.peak < 0.95 && x.rms > 0.01), songsAudio.map((x) => `${x.id} ${x.peak}/${x.rms}`).join(", ") || "SELFTEST_AUDIO 없음"],
-  ["스테이지 3으로 맵 전환(밤의 숲, 그리그)", rm.mapId === "witch" && String(rm.mapStatus).includes("마녀의 숲") && rm.night === true && rm.song === "grieg" && rm.tiles >= 40 && rm.barsMissingActive === 0 && rm.bodyX < 6, mm ? `${rm.mapStatus}, 밤=${rm.night}, 곡=${rm.song}, 타일 ${rm.tiles}, 누락 마디 ${rm.barsMissingActive}, x=${rm.bodyX}` : "SELFTEST_MAP 없음"],
+  ["스테이지 3 앙코르로 맵 전환(밤의 숲, 그리그 ×1.25)", rm.stageId === "grieg-encore" && rm.bpm === 130 && rm.mapId === "witch" && String(rm.mapStatus).includes("마녀의 숲") && rm.night === true && rm.song === "grieg" && rm.tiles >= 40 && rm.barsMissingActive === 0 && rm.bodyX < 6, mm ? `${rm.stageId} ${rm.bpm}BPM, ${rm.mapStatus}, 밤=${rm.night}, 곡=${rm.song}, 타일 ${rm.tiles}, 누락 마디 ${rm.barsMissingActive}, x=${rm.bodyX}` : "SELFTEST_MAP 없음"],
+  ["앙코르 클리어: 공명석 2배, 앙코르 다시 버튼, 마지막 스테이지라 다음 없음", re.stage === "cleared" && re.gained > 0 && re.gained === re.expected && String(re.encoreButton).includes("앙코르 다시") && re.nextButton === false, me ? `공명석 +${re.gained}(기대 ${re.expected}), 버튼 "${re.encoreButton}", 다음=${re.nextButton}` : "SELFTEST_ENCORE 없음"],
   ["실패선 아래면 실패 후 처음부터 재시작", rf.failures === 1 && rf.stage === "play" && rf.score === 0 && rf.breaks === 0 && rf.x < 10 && rf.songBeat < 4, mf ? `failures=${rf.failures}, stage=${rf.stage}, score=${rf.score}, x=${rf.x}, songBeat=${rf.songBeat}` : "SELFTEST_FAIL 없음"],
   ["오디오 실행 중", r.state === "running", r.state],
   ["음 이벤트 발생", Object.values(r.fired).every((n) => n > 0), JSON.stringify(r.fired)],
