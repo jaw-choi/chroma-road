@@ -4,14 +4,17 @@ import { CANON } from "./music/canon";
 import { TRACKS, type TrackId } from "./music/types";
 import { loadSideMap, type SideMapInfo } from "./world/sideMap";
 import { Character } from "./actors/character";
-import { CAMERA, PLAYER } from "./data/balance";
+import { CAMERA } from "./data/balance";
+import { PlatformerBody } from "./actors/platformer";
+import { LaneGrid } from "./world/voxel";
 import witchGlbUrl from "@pack/Characters/nino_witch/nino_witch.glb?url";
 import witchAnims from "@pack/Characters/nino_witch/nino_witch_anims.json";
 import mapGlbUrl from "@pack/Maps/evermore_side/map_evermore_side.glb?url";
 import mapJson from "@pack/Maps/evermore_side/map_evermore_side.json";
+import mapVoxelsUrl from "@pack/Maps/evermore_side/map_evermore_side_voxels.bin.gz?url";
 
-// 12/14 프로토타입: 성길 맵 + 위치 캐릭터(←→ 이동, 달리기/대기 동작)를 단일 HTML에서 표시하고, 캐논을 WebAudio로 연주한다.
-// 아직 충돌이 없어서 높이는 시작 지점에 고정된다(다음 단계에서 복셀 충돌로 교체).
+// 12/14 프로토타입: 성길 맵 + 위치 캐릭터(←→ 이동, Space/↑ 점프, 복셀 충돌, 추락 시 재시작)를 단일 HTML에서 표시하고,
+// 캐논을 WebAudio로 연주한다.
 const MAP = mapJson as unknown as SideMapInfo;
 const TRACK_LABEL: Record<TrackId, string> = { bass: "베이스", chord: "화음", melody: "멜로디", drums: "드럼" };
 
@@ -24,6 +27,7 @@ scene.background = new THREE.Color(0xbfe3f2);
 // 맵 json: 카메라는 +z 쪽에서 -z 방향을 본다(오른쪽 = +x). 플레이 줄은 z = lane_z.
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 400);
 let camX = MAP.spawn[0];
+let camY = MAP.spawn[1];
 // 맵은 unlit이라 조명이 필요 없고, 캐릭터(Standard 재질)만 이 조명을 받는다.
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 2.2));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4);
@@ -32,10 +36,28 @@ scene.add(sun);
 
 const FACE_RIGHT = MAP.spawn[3]; // 맵 json의 시작 방향(+x를 봄)
 let player: Character | null = null;
-const playerPos = new THREE.Vector3(MAP.spawn[0], MAP.spawn[1], MAP.side.lane_z);
+let body: PlatformerBody | null = null;
+let respawns = 0;
+let maxY = MAP.spawn[1];
 const keys = new Set<string>();
-addEventListener("keydown", (e) => keys.add(e.key));
+let jumpQueued = false; // 다음 물리 갱신에서 '새로 누름'으로 처리
+const isJumpKey = (k: string) => k === " " || k === "ArrowUp";
+addEventListener("keydown", (e) => {
+  if (isJumpKey(e.key) && !e.repeat) jumpQueued = true;
+  keys.add(e.key);
+});
 addEventListener("keyup", (e) => keys.delete(e.key));
+
+let gridStatus = "충돌 격자 불러오는 중";
+LaneGrid.load(mapVoxelsUrl, MAP.size_xyz, MAP.side.lane_z)
+  .then((grid) => {
+    body = new PlatformerBody(MAP.spawn[0], MAP.spawn[1], grid);
+    gridStatus = `충돌 격자 ${grid.width}×${grid.height}`;
+  })
+  .catch((err) => {
+    gridStatus = `충돌 격자 실패: ${err}`;
+    console.error(err);
+  });
 
 let mapStatus = "맵 불러오는 중";
 loadSideMap(mapGlbUrl)
@@ -53,7 +75,7 @@ loadSideMap(mapGlbUrl)
 Character.load(witchGlbUrl, witchAnims.default_weapons)
   .then((c) => {
     player = c;
-    c.root.position.copy(playerPos);
+    c.root.position.set(MAP.spawn[0], MAP.spawn[1], MAP.side.lane_z);
     c.root.rotation.y = FACE_RIGHT;
     c.play("idle");
     scene.add(c.root);
@@ -95,31 +117,53 @@ renderer.setAnimationLoop((now) => {
     for (const n of conductor.drainDue()) fired[n.track]++;
     const beat = Math.max(0, conductor.beat);
     const layers = TRACKS.map((t, i) => `${i + 1} ${TRACK_LABEL[t]} ${conductor!.isLayerOn(t) ? "켜짐" : "꺼짐"}`).join("   ");
-    hud.textContent = `${CANON.title} — ${CANON.composer}  ·  ${CANON.bpm} BPM\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 이동\n${mapStatus}`;
+    hud.textContent = `${CANON.title} — ${CANON.composer}  ·  ${CANON.bpm} BPM\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 이동 · Space/↑ 점프\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회`;
   } else {
-    hud.textContent = mapStatus;
+    hud.textContent = `${mapStatus} · ${gridStatus}`;
   }
 
-  const dir = (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
-  if (player) {
-    playerPos.x = THREE.MathUtils.clamp(playerPos.x + dir * PLAYER.moveSpeed * dt, 0.5, MAP.size_xyz[0] - 0.5);
-    player.root.position.copy(playerPos);
-    if (dir !== 0) player.root.rotation.y = dir > 0 ? FACE_RIGHT : -FACE_RIGHT;
-    player.play(dir !== 0 ? "run" : "idle");
+  if (player && body) {
+    const move = (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
+    const jumpHeld = keys.has(" ") || keys.has("ArrowUp");
+    // 프레임이 길어져도 벽을 뚫지 않게 물리는 1/60초 이하로 나눠 돌린다.
+    const steps = Math.min(8, Math.ceil(dt / (1 / 60)));
+    for (let i = 0; i < steps; i++) {
+      body.update(dt / steps, { move, jumpHeld, jumpPressed: jumpQueued });
+      jumpQueued = false;
+    }
+    if (body.y < MAP.side.kill_y) {
+      body.teleport(MAP.spawn[0], MAP.spawn[1]); // 체크포인트는 다음 단계
+      respawns++;
+    }
+    maxY = Math.max(maxY, body.y);
+    player.root.position.set(body.x, body.y, MAP.side.lane_z);
+    player.root.rotation.y = body.facing > 0 ? FACE_RIGHT : -FACE_RIGHT;
+    player.play(!body.grounded ? "jump_air" : move !== 0 ? "run" : "idle");
     player.update(dt);
   }
-  camX += (playerPos.x - camX) * Math.min(1, CAMERA.followRate * dt);
+  const px = body?.x ?? MAP.spawn[0];
+  const py = body?.y ?? MAP.spawn[1];
+  camX += (px - camX) * Math.min(1, CAMERA.followRate * dt);
+  camY += (py - camY) * Math.min(1, CAMERA.followRate * dt);
   const lane = MAP.side.lane_z;
-  camera.position.set(camX, playerPos.y + CAMERA.height, lane + CAMERA.distance);
-  camera.lookAt(camX, playerPos.y + 1, lane);
+  camera.position.set(camX, camY + CAMERA.height, lane + CAMERA.distance);
+  camera.lookAt(camX, camY + 1, lane);
   renderer.render(scene, camera);
 });
 
 // 검증용: ?selftest 로 열면 클릭 없이 시작하고 6초 동안 음량을 재서 상태를 콘솔에 남긴다(헤드리스 크롬 확인용).
 if (new URLSearchParams(location.search).has("selftest")) {
-  // 1.5초 동안 오른쪽 키를 누른 것처럼 움직여 달리기 동작과 이동을 확인한다.
+  // 3초 동안 오른쪽으로 달리며 0.5초마다 점프해 계단을 오르는지 확인한다(성길 시작부는 x≈30까지 계단, 첫 구덩이 x=36).
   keys.add("ArrowRight");
-  setTimeout(() => keys.delete("ArrowRight"), 1500);
+  const hop = setInterval(() => {
+    jumpQueued = true;
+    keys.add(" ");
+    setTimeout(() => keys.delete(" "), 250);
+  }, 500);
+  setTimeout(() => {
+    keys.delete("ArrowRight");
+    clearInterval(hop);
+  }, 3000);
   begin().then(() => {
     const analyser = conductor!.ctx.createAnalyser();
     conductor!.output.connect(analyser);
@@ -139,7 +183,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
     setTimeout(() => {
       clearInterval(probe);
       const rms = Math.sqrt(sumSq / count);
-      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, player: player ? +playerPos.x.toFixed(2) : "없음", state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
     }, 6000);
   });
 }
