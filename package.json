@@ -11,7 +11,8 @@
     "sim": "esbuild tools/sim/balance.ts --bundle --platform=node --format=esm --outfile=dist/sim.mjs --log-level=warning \"--alias:@pack=./[리소스팩] 넷마블네오-2026 인턴십 AI 활용 테스트 전형/넷마블네오-2026 인턴십 AI 활용 테스트 전형 리소스팩\" && node dist/sim.mjs --",
     "play": "esbuild tools/sim/playthrough.ts --bundle --platform=node --format=esm --outfile=dist/play.mjs --log-level=warning \"--alias:@pack=./[리소스팩] 넷마블네오-2026 인턴십 AI 활용 테스트 전형/넷마블네오-2026 인턴십 AI 활용 테스트 전형 리소스팩\" && node dist/play.mjs",
     "ailog": "node tools/ailog.mjs",
-    "plan:pdf": "node tools/pdf.mjs"
+    "plan:pdf": "node tools/pdf.mjs",
+    "submit": "npm run check && npm run ailog && npm run plan:pdf && node tools/submit.mjs"
   },
   "dependencies": {
     "three": "^0.181.2"
