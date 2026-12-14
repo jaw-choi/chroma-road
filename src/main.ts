@@ -86,16 +86,28 @@ renderer.setAnimationLoop((now) => {
   renderer.render(scene, camera);
 });
 
-// 검증용: ?selftest 로 열면 클릭 없이 시작하고 3초 뒤 상태를 콘솔에 남긴다(헤드리스 크롬 확인용).
+// 검증용: ?selftest 로 열면 클릭 없이 시작하고 6초 동안 음량을 재서 상태를 콘솔에 남긴다(헤드리스 크롬 확인용).
 if (new URLSearchParams(location.search).has("selftest")) {
   begin().then(() => {
     const analyser = conductor!.ctx.createAnalyser();
-    conductor!.master.connect(analyser);
-    setTimeout(() => {
-      const buf = new Float32Array(analyser.fftSize);
+    conductor!.output.connect(analyser);
+    // 피크(1을 넘으면 클리핑 = 찢어지는 잡음)와 평균 음량을 6초 동안 잰다.
+    // hiss: 6kHz 이상 에너지 비율(쉬익 하는 잡음의 양).
+    const buf = new Float32Array(analyser.fftSize);
+    const spec = new Float32Array(analyser.frequencyBinCount);
+    const hfBin = Math.floor((6000 / (conductor!.ctx.sampleRate / 2)) * spec.length);
+    let peak = 0, sumSq = 0, count = 0, hf = 0, all = 0;
+    const probe = setInterval(() => {
       analyser.getFloatTimeDomainData(buf);
-      const rms = Math.sqrt(buf.reduce((s, v) => s + v * v, 0) / buf.length);
-      console.log("SELFTEST " + JSON.stringify({ state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, rms: +rms.toFixed(4) }));
-    }, 3000);
+      for (const v of buf) { peak = Math.max(peak, Math.abs(v)); sumSq += v * v; }
+      count += buf.length;
+      analyser.getFloatFrequencyData(spec);
+      spec.forEach((db, i) => { const p = Math.pow(10, db / 10); all += p; if (i >= hfBin) hf += p; });
+    }, 20);
+    setTimeout(() => {
+      clearInterval(probe);
+      const rms = Math.sqrt(sumSq / count);
+      console.log("SELFTEST " + JSON.stringify({ state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+    }, 6000);
   });
 }

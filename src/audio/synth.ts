@@ -24,9 +24,10 @@ export class Synth {
     const filter = ctx.createBiquadFilter();
     const env = ctx.createGain();
     const preset = {
-      bass: { type: "sawtooth" as OscillatorType, cutoff: 700, peak: 0.3, attack: 0.01 },
-      chord: { type: "triangle" as OscillatorType, cutoff: 1800, peak: 0.09, attack: 0.06 },
-      melody: { type: "square" as OscillatorType, cutoff: 2600, peak: 0.12, attack: 0.015 },
+      // 톱니파·사각파는 배음이 많아 거칠게 들려서 필터를 낮추고 멜로디는 삼각파로 둔다.
+      bass: { type: "sawtooth" as OscillatorType, cutoff: 420, peak: 0.2, attack: 0.015 },
+      chord: { type: "triangle" as OscillatorType, cutoff: 1400, peak: 0.055, attack: 0.08 },
+      melody: { type: "triangle" as OscillatorType, cutoff: 3000, peak: 0.16, attack: 0.02 },
     }[track as "bass" | "chord" | "melody"];
 
     osc.type = preset.type;
@@ -54,7 +55,7 @@ export class Synth {
       const osc = ctx.createOscillator();
       osc.frequency.setValueAtTime(150, t);
       osc.frequency.exponentialRampToValueAtTime(45, t + 0.12);
-      env.gain.setValueAtTime(0.8, t);
+      env.gain.setValueAtTime(0.5, t);
       env.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
       osc.connect(env);
       osc.start(t);
@@ -67,9 +68,9 @@ export class Synth {
     const filter = ctx.createBiquadFilter();
     const isSnare = kind === SNARE;
     filter.type = isSnare ? "bandpass" : "highpass";
-    filter.frequency.value = isSnare ? 1800 : 7000;
-    const len = isSnare ? 0.18 : kind === HAT ? 0.04 : 0.1;
-    env.gain.setValueAtTime(isSnare ? 0.3 : 0.12, t);
+    filter.frequency.value = isSnare ? 1500 : 8000;
+    const len = isSnare ? 0.14 : kind === HAT ? 0.03 : 0.1;
+    env.gain.setValueAtTime(isSnare ? 0.12 : 0.035, t);
     env.gain.exponentialRampToValueAtTime(0.001, t + len);
     src.connect(filter).connect(env);
     src.start(t, Math.random() * 0.5);

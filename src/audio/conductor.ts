@@ -4,6 +4,7 @@ import { Synth } from "./synth";
 const LOOKAHEAD_SEC = 0.12; // 이만큼 앞까지 미리 예약
 const TICK_MS = 25;
 const LAYER_FADE_SEC = 0.08;
+const MASTER_GAIN = 0.7;
 
 export interface FiredNote extends NoteEvent {
   /** AudioContext 기준 실제 발음 시각 */
@@ -17,6 +18,8 @@ export interface FiredNote extends NoteEvent {
 export class Conductor {
   readonly ctx = new AudioContext();
   readonly master = this.ctx.createGain();
+  /** 스피커로 가는 최종 출력(리미터 뒤) */
+  readonly output = this.ctx.createDynamicsCompressor();
   private synth = new Synth(this.ctx);
   private layers = {} as Record<TrackId, GainNode>;
   private layerOn = {} as Record<TrackId, boolean>;
@@ -29,7 +32,15 @@ export class Conductor {
   private timer = 0;
 
   constructor() {
-    this.master.connect(this.ctx.destination);
+    // 마스터 음량을 낮추고 리미터(압축기)를 걸어 여러 악기가 겹쳐도 1.0을 넘어 찢어지지 않게 한다.
+    const limiter = this.output;
+    limiter.threshold.value = -10;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 12;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.15;
+    this.master.gain.value = MASTER_GAIN;
+    this.master.connect(limiter).connect(this.ctx.destination);
     for (const t of TRACKS) {
       const g = this.ctx.createGain();
       g.connect(this.master);
