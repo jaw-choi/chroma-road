@@ -1,0 +1,10 @@
+node_modules/
+dist/
+docs/ai_log_raw/
+[[]리소스팩[]]*/
+*.pdf
+# 공개 저장소: 회사 리소스가 실수로 들어가지 않게 원본 형식을 막는다
+*.glb
+*.webp
+*.bin.gz
+*.mp4

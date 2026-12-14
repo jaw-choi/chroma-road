@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>크로마 로드</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #1d1b26; overflow: hidden; font-family: system-ui, "Malgun Gothic", sans-serif; color: #f3efe6; }
+      #app canvas { display: block; }
+      #start { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(20, 18, 28, 0.85); cursor: pointer; font-size: 22px; }
+      #hud { position: fixed; left: 16px; top: 12px; font-size: 15px; line-height: 1.6; white-space: pre; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud"></div>
+    <div id="start">클릭해서 시작</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
