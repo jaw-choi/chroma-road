@@ -46,7 +46,22 @@ export class Synth {
     osc.stop(end + 0.3);
   }
 
-  private drum(kind: number, t: number, out: AudioNode) {
+  /** 음 높이가 있는 탐. 파랑(멜로디) 타일을 밟을 때 그 음으로 울린다. */
+  tom(midi: number, t: number, out: AudioNode) {
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    const f = midiToHz(midi);
+    osc.frequency.setValueAtTime(f * 1.6, t);
+    osc.frequency.exponentialRampToValueAtTime(f, t + 0.05);
+    env.gain.setValueAtTime(0.45, t);
+    env.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    osc.connect(env).connect(out);
+    osc.start(t);
+    osc.stop(t + 0.4);
+  }
+
+  drum(kind: number, t: number, out: AudioNode) {
     const ctx = this.ctx;
     const env = ctx.createGain();
     env.connect(out);

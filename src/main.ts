@@ -4,7 +4,10 @@ import { CANON } from "./music/canon";
 import { TRACKS, type TrackId } from "./music/types";
 import { loadSideMap, type SideMapInfo } from "./world/sideMap";
 import { Character } from "./actors/character";
-import { CAMERA } from "./data/balance";
+import { CAMERA, SCORE_MAP, STEP_DRUM } from "./data/balance";
+import { buildScoreTiles, buildTileMeshes, TilePlatforms, type ScoreTile } from "./world/scoreTiles";
+import { KICK, SNARE } from "./music/types";
+import blockAtlasUrl from "@pack/Maps/blocks/block_atlas.png?url";
 import { PlatformerBody } from "./actors/platformer";
 import { LaneGrid } from "./world/voxel";
 import witchGlbUrl from "@pack/Characters/nino_witch/nino_witch.glb?url";
@@ -14,7 +17,8 @@ import mapJson from "@pack/Maps/evermore_side/map_evermore_side.json";
 import mapVoxelsUrl from "@pack/Maps/evermore_side/map_evermore_side_voxels.bin.gz?url";
 
 // 12/14 프로토타입: 성길 맵 + 위치 캐릭터(←→ 이동, Space/↑ 점프, 복셀 충돌, 추락 시 재시작)를 단일 HTML에서 표시하고,
-// 캐논을 WebAudio로 연주한다.
+// 캐논을 WebAudio로 연주한다. 캐논 악보를 맵 위에 색 타일로 펼치고, 타일을 밟으면 박자 격자에 맞춰 드럼이 울린다.
+// (아직 음악 진행은 시간 기준. 위치 기준 진행과 활성 색 규칙은 다음 단계)
 const MAP = mapJson as unknown as SideMapInfo;
 const TRACK_LABEL: Record<TrackId, string> = { bass: "베이스", chord: "화음", melody: "멜로디", drums: "드럼" };
 
@@ -49,10 +53,15 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => keys.delete(e.key));
 
 let gridStatus = "충돌 격자 불러오는 중";
+let tiles: ScoreTile[] = [];
+let stepHits = 0;
+let onGridHits = 0; // 격자에 0.03초 이내로 맞춘 착지 수
 LaneGrid.load(mapVoxelsUrl, MAP.size_xyz, MAP.side.lane_z)
   .then((grid) => {
-    body = new PlatformerBody(MAP.spawn[0], MAP.spawn[1], grid);
+    tiles = buildScoreTiles(CANON, grid, MAP.spawn[0] + SCORE_MAP.startOffset, MAP.side.goal_x - SCORE_MAP.endMargin);
+    body = new PlatformerBody(MAP.spawn[0], MAP.spawn[1], grid, new TilePlatforms(tiles));
     gridStatus = `충돌 격자 ${grid.width}×${grid.height}`;
+    return buildTileMeshes(tiles, blockAtlasUrl).then((g) => scene.add(g));
   })
   .catch((err) => {
     gridStatus = `충돌 격자 실패: ${err}`;
@@ -108,6 +117,22 @@ addEventListener("keydown", (e) => {
   conductor.setLayer(t, !conductor.isLayerOn(t));
 });
 
+/** 타일 색에 따라 드럼을 울린다: 빨강 = 킥, 노랑 = 스네어, 파랑 = 그 음 높이의 탐(한 옥타브 아래) */
+function playStep(t: ScoreTile) {
+  const c = conductor!;
+  const off = c.hit(
+    (time, out) => {
+      if (t.color === "red") c.synth.drum(KICK, time, out);
+      else if (t.color === "yellow") c.synth.drum(SNARE, time, out);
+      else c.synth.tom(t.midi - 12, time, out);
+    },
+    STEP_DRUM.gridPerBeat,
+    STEP_DRUM.maxDelaySec,
+  );
+  stepHits++;
+  if (off <= 0.03) onGridHits++;
+}
+
 let last = performance.now();
 renderer.setAnimationLoop((now) => {
   const dt = (now - last) / 1000;
@@ -117,7 +142,7 @@ renderer.setAnimationLoop((now) => {
     for (const n of conductor.drainDue()) fired[n.track]++;
     const beat = Math.max(0, conductor.beat);
     const layers = TRACKS.map((t, i) => `${i + 1} ${TRACK_LABEL[t]} ${conductor!.isLayerOn(t) ? "켜짐" : "꺼짐"}`).join("   ");
-    hud.textContent = `${CANON.title} — ${CANON.composer}  ·  ${CANON.bpm} BPM\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 이동 · Space/↑ 점프\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회`;
+    hud.textContent = `${CANON.title} — ${CANON.composer}  ·  ${CANON.bpm} BPM\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 이동 · Space/↑ 점프\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits})`;
   } else {
     hud.textContent = `${mapStatus} · ${gridStatus}`;
   }
@@ -127,10 +152,13 @@ renderer.setAnimationLoop((now) => {
     const jumpHeld = keys.has(" ") || keys.has("ArrowUp");
     // 프레임이 길어져도 벽을 뚫지 않게 물리는 1/60초 이하로 나눠 돌린다.
     const steps = Math.min(8, Math.ceil(dt / (1 / 60)));
+    let landed: ScoreTile | null = null;
     for (let i = 0; i < steps; i++) {
       body.update(dt / steps, { move, jumpHeld, jumpPressed: jumpQueued });
       jumpQueued = false;
+      if (body.justLanded && body.standingOn) landed = body.standingOn;
     }
+    if (landed && conductor) playStep(landed);
     if (body.y < MAP.side.kill_y) {
       body.teleport(MAP.spawn[0], MAP.spawn[1]); // 체크포인트는 다음 단계
       respawns++;
@@ -183,7 +211,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
     setTimeout(() => {
       clearInterval(probe);
       const rms = Math.sqrt(sumSq / count);
-      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
     }, 6000);
   });
 }

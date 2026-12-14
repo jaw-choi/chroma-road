@@ -20,7 +20,7 @@ export class Conductor {
   readonly master = this.ctx.createGain();
   /** 스피커로 가는 최종 출력(리미터 뒤) */
   readonly output = this.ctx.createDynamicsCompressor();
-  private synth = new Synth(this.ctx);
+  readonly synth = new Synth(this.ctx);
   private layers = {} as Record<TrackId, GainNode>;
   private layerOn = {} as Record<TrackId, boolean>;
 
@@ -90,6 +90,21 @@ export class Conductor {
     g.cancelScheduledValues(now);
     g.setValueAtTime(g.value, now);
     g.linearRampToValueAtTime(on ? 1 : 0, now + LAYER_FADE_SEC);
+  }
+
+  /**
+   * 플레이어가 낸 소리(타일 밟기)를 가장 가까운 다음 박자 격자에 맞춰 울린다.
+   * 격자까지 maxDelay보다 멀면 기다리지 않고 바로 울린다. 반환값은 격자에서 몇 초 어긋났는지(0이면 정박).
+   */
+  hit(play: (time: number, out: AudioNode) => void, gridPerBeat: number, maxDelay: number): number {
+    const now = this.ctx.currentTime;
+    const step = this.spb / gridPerBeat;
+    const k = (now - this.startTime) / step;
+    const prevGrid = this.startTime + Math.floor(k) * step;
+    const nextGrid = this.startTime + Math.ceil(k) * step;
+    const wait = nextGrid - now;
+    play(wait <= maxDelay ? nextGrid : now, this.master);
+    return Math.min(now - prevGrid, wait);
   }
 
   /** 들리는 시각이 지난 음 이벤트를 꺼낸다. 게임 루프에서 매 프레임 호출. */

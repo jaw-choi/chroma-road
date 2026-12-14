@@ -1,5 +1,6 @@
 import { PLAYER } from "../data/balance";
 import type { LaneGrid } from "../world/voxel";
+import type { ScoreTile, TilePlatforms } from "../world/scoreTiles";
 
 export interface PlatformerInput {
   /** -1 왼쪽, 0, 1 오른쪽 */
@@ -21,6 +22,10 @@ export class PlatformerBody {
   vy = 0;
   grounded = false;
   facing = 1;
+  /** 지금 밟고 있는 악보 타일(지면 위면 null) */
+  standingOn: ScoreTile | null = null;
+  /** 이번 갱신에서 새로 착지했는지 */
+  justLanded = false;
   private coyote = 0;
   private buffer = 0;
 
@@ -28,6 +33,7 @@ export class PlatformerBody {
     public x: number,
     public y: number,
     private grid: LaneGrid,
+    private platforms: TilePlatforms | null = null,
   ) {}
 
   teleport(x: number, y: number) {
@@ -51,8 +57,10 @@ export class PlatformerBody {
     if (!input.jumpHeld && this.vy > 0) this.vy *= P.jumpCutFactor ** (dt * 60); // 키를 일찍 떼면 낮게
     this.vy = Math.max(this.vy - P.gravity * dt, -P.maxFallSpeed);
 
+    const wasGrounded = this.grounded;
     this.moveX(this.vx * dt);
     this.moveY(this.vy * dt);
+    this.justLanded = this.grounded && !wasGrounded;
   }
 
   private box(x: number, y: number): [number, number, number, number] {
@@ -75,6 +83,18 @@ export class PlatformerBody {
   private moveY(dy: number) {
     const ny = this.y + dy;
     this.grounded = false;
+    this.standingOn = null;
+    if (dy < 0 && this.platforms) {
+      const h = PLAYER.width / 2;
+      const tile = this.platforms.landing(this.x - h, this.x + h, this.y, ny);
+      if (tile && !this.grid.overlaps(...this.box(this.x, tile.y + 1))) {
+        this.y = tile.y + 1;
+        this.vy = 0;
+        this.grounded = true;
+        this.standingOn = tile;
+        return;
+      }
+    }
     if (!this.grid.overlaps(...this.box(this.x, ny))) {
       this.y = ny;
       return;

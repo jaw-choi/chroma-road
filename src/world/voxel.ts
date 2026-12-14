@@ -38,6 +38,13 @@ export class LaneGrid {
     return this.solid[x + y * this.width] === 1;
   }
 
+  /** 칸 열 x의 가장 높은 막힌 칸 윗면 높이. 막힌 칸이 없으면(구덩이) null */
+  groundTop(x: number): number | null {
+    if (x < 0 || x >= this.width) return null;
+    for (let y = this.height - 1; y >= 0; y--) if (this.solid[x + y * this.width]) return y + 1;
+    return null;
+  }
+
   /** 상자 [minX, maxX) × [minY, maxY)가 막힌 칸과 겹치는지 */
   overlaps(minX: number, minY: number, maxX: number, maxY: number): boolean {
     const EPS = 1e-6;
