@@ -18,7 +18,8 @@ import mapVoxelsUrl from "@pack/Maps/evermore_side/map_evermore_side_voxels.bin.
 
 // 12/14 프로토타입: 성길 맵 + 위치 캐릭터(←→ 이동, Space/↑ 점프, 복셀 충돌, 추락 시 재시작)를 단일 HTML에서 표시하고,
 // 캐논을 WebAudio로 연주한다. 캐논 악보를 맵 위에 색 타일로 펼치고, 타일을 밟으면 박자 격자에 맞춰 드럼이 울린다.
-// (아직 음악 진행은 시간 기준. 위치 기준 진행과 활성 색 규칙은 다음 단계)
+// 곡은 플레이어 위치로 진행된다: 멈추면 드럼·베이스 대기 루프, 앞서 가면 마디 경계에서 템포 기어(1.0/1.25/1.5배).
+// (활성 색 규칙은 다음 단계)
 const MAP = mapJson as unknown as SideMapInfo;
 const TRACK_LABEL: Record<TrackId, string> = { bass: "베이스", chord: "화음", melody: "멜로디", drums: "드럼" };
 
@@ -53,12 +54,14 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => keys.delete(e.key));
 
 let gridStatus = "충돌 격자 불러오는 중";
+/** 악보 첫 박이 놓이는 x. 플레이어 위치 → 곡의 박 위치 변환 기준 */
+const SCORE_START_X = MAP.spawn[0] + SCORE_MAP.startOffset;
 let tiles: ScoreTile[] = [];
 let stepHits = 0;
 let onGridHits = 0; // 격자에 0.03초 이내로 맞춘 착지 수
-LaneGrid.load(mapVoxelsUrl, MAP.size_xyz, MAP.side.lane_z)
+const gridReady = LaneGrid.load(mapVoxelsUrl, MAP.size_xyz, MAP.side.lane_z)
   .then((grid) => {
-    tiles = buildScoreTiles(CANON, grid, MAP.spawn[0] + SCORE_MAP.startOffset, MAP.side.goal_x - SCORE_MAP.endMargin);
+    tiles = buildScoreTiles(CANON, grid, SCORE_START_X, MAP.side.goal_x - SCORE_MAP.endMargin);
     body = new PlatformerBody(MAP.spawn[0], MAP.spawn[1], grid, new TilePlatforms(tiles));
     gridStatus = `충돌 격자 ${grid.width}×${grid.height}`;
     return buildTileMeshes(tiles, blockAtlasUrl).then((g) => scene.add(g));
@@ -69,7 +72,7 @@ LaneGrid.load(mapVoxelsUrl, MAP.size_xyz, MAP.side.lane_z)
   });
 
 let mapStatus = "맵 불러오는 중";
-loadSideMap(mapGlbUrl)
+const mapReady = loadSideMap(mapGlbUrl)
   .then((map) => {
     scene.add(map);
     let meshes = 0;
@@ -81,7 +84,7 @@ loadSideMap(mapGlbUrl)
     console.error(err);
   });
 
-Character.load(witchGlbUrl, witchAnims.default_weapons)
+const characterReady = Character.load(witchGlbUrl, witchAnims.default_weapons)
   .then((c) => {
     player = c;
     c.root.position.set(MAP.spawn[0], MAP.spawn[1], MAP.side.lane_z);
@@ -103,12 +106,20 @@ let conductor: Conductor | null = null;
 const fired = Object.fromEntries(TRACKS.map((t) => [t, 0])) as Record<TrackId, number>;
 const hud = document.getElementById("hud")!;
 
+// 리소스를 모두 불러온 뒤에만 시작할 수 있다. 위치 정보 없이 곡이 시작되면 첫 마디가 대기 루프로 흘러가기 때문.
+const startEl = document.getElementById("start")!;
+const ready = Promise.all([gridReady, mapReady, characterReady]).then(() => {
+  startEl.textContent = "클릭해서 시작";
+  startEl.addEventListener("click", begin, { once: true });
+});
+
 async function begin() {
-  document.getElementById("start")!.remove();
+  await ready;
+  startEl.remove();
   conductor = new Conductor();
+  conductor.progressOf = () => (body ? (body.x - SCORE_START_X) / SCORE_MAP.metersPerBeat : -Infinity);
   await conductor.start(CANON);
 }
-document.getElementById("start")!.addEventListener("click", begin, { once: true });
 
 addEventListener("keydown", (e) => {
   const i = Number(e.key) - 1;
@@ -142,7 +153,7 @@ renderer.setAnimationLoop((now) => {
     for (const n of conductor.drainDue()) fired[n.track]++;
     const beat = Math.max(0, conductor.beat);
     const layers = TRACKS.map((t, i) => `${i + 1} ${TRACK_LABEL[t]} ${conductor!.isLayerOn(t) ? "켜짐" : "꺼짐"}`).join("   ");
-    hud.textContent = `${CANON.title} — ${CANON.composer}  ·  ${CANON.bpm} BPM\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 이동 · Space/↑ 점프\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits})`;
+    hud.textContent = `${CANON.title} — ${CANON.composer}  ·  ${CANON.bpm} BPM × ${conductor.gear}\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}${conductor.holding ? " · 대기 루프(앞으로 가면 곡이 진행)" : ""}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 이동 · Space/↑ 점프\n${mapStatus} · ${gridStatus} · 재시작 ${respawns}회\n악보 타일 ${tiles.length}개 · 밟은 타일 ${stepHits}개 (정박 ${onGridHits})`;
   } else {
     hud.textContent = `${mapStatus} · ${gridStatus}`;
   }
@@ -180,18 +191,22 @@ renderer.setAnimationLoop((now) => {
 });
 
 // 검증용: ?selftest 로 열면 클릭 없이 시작하고 6초 동안 음량을 재서 상태를 콘솔에 남긴다(헤드리스 크롬 확인용).
+// 시작 시각은 리소스 로딩이 끝난 뒤(begin 안의 await ready)부터 센다.
 if (new URLSearchParams(location.search).has("selftest")) {
-  // 3초 동안 오른쪽으로 달리며 0.5초마다 점프해 계단을 오르는지 확인한다(성길 시작부는 x≈30까지 계단, 첫 구덩이 x=36).
-  keys.add("ArrowRight");
-  const hop = setInterval(() => {
-    jumpQueued = true;
-    keys.add(" ");
-    setTimeout(() => keys.delete(" "), 250);
-  }, 500);
-  setTimeout(() => {
-    keys.delete("ArrowRight");
-    clearInterval(hop);
-  }, 3000);
+  // 로딩이 끝나면 1.8초 동안 오른쪽으로 달리며 0.5초마다 점프한다(첫 악보 타일 x=10). 그 뒤 멈춰서
+  // 곡이 2마디(8박)에서 대기 루프로 바뀌는지 본다(84 BPM 한 마디 = 2.86초, 결과는 6.5초에 기록).
+  ready.then(() => {
+    keys.add("ArrowRight");
+    const hop = setInterval(() => {
+      jumpQueued = true;
+      keys.add(" ");
+      setTimeout(() => keys.delete(" "), 250);
+    }, 500);
+    setTimeout(() => {
+      keys.delete("ArrowRight");
+      clearInterval(hop);
+    }, 1800);
+  });
   begin().then(() => {
     const analyser = conductor!.ctx.createAnalyser();
     conductor!.output.connect(analyser);
@@ -211,7 +226,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
     setTimeout(() => {
       clearInterval(probe);
       const rms = Math.sqrt(sumSq / count);
-      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
-    }, 6000);
+      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, songBeat: +conductor!.beat.toFixed(2), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+    }, 6500);
   });
 }

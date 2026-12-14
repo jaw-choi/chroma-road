@@ -50,3 +50,15 @@ export const STEP_DRUM = {
   /** 다음 격자까지 이보다 멀면 기다리지 않고 바로 울린다 (초) */
   maxDelaySec: 0.09,
 };
+
+/** 음악 진행: 곡은 플레이어 위치로 진행되고, 템포는 마디 경계에서만 바뀐다 */
+export const PROGRESSION = {
+  beatsPerBar: 4,
+  /** 플레이어가 다음 마디 시작보다 이 박 수 이상 뒤에 있으면 그 마디를 연주하지 않고 대기 루프 */
+  holdBehindBeats: 4,
+  /** 대기 루프에서 남기는 악기 */
+  holdTracks: ["drums", "bass"] as const,
+  /** 템포 기어. 플레이어가 다음 마디보다 gearLeadBeats[i]박 이상 앞서 있으면 gears[i + 1] */
+  gears: [1, 1.25, 1.5],
+  gearLeadBeats: [4, 8],
+};

@@ -52,7 +52,7 @@ function fail(msg) {
 }
 
 // 1) 실제 시간으로 실행(오디오 시계가 흘러야 하므로 가상 시간을 쓰지 않음)
-const log = await runChrome(["--enable-logging=stderr", "--v=0", "--remote-debugging-port=0"], 11000);
+const log = await runChrome(["--enable-logging=stderr", "--v=0", "--remote-debugging-port=0"], 12000);
 const errors = log.split("\n").filter((l) => /Uncaught|:ERROR:CONSOLE/.test(l));
 const m = log.match(/SELFTEST (\{.*\})/);
 if (!m) fail("SELFTEST 결과가 없습니다.\n" + errors.join("\n"));
@@ -62,13 +62,16 @@ const checks = [
   ["오류 없음", errors.length === 0, errors.join(" | ")],
   ["맵 불러옴", String(r.map).includes("불러옴"), r.map],
   ["캐릭터 불러옴", typeof r.player === "number", `x=${r.player}`],
-  ["캐릭터 이동", typeof r.player === "number" && r.player > 4, `x=${r.player}`],
+  ["캐릭터 이동", typeof r.player === "number" && r.player > 8, `x=${r.player}`],
   ["충돌 격자 불러옴", String(r.grid).startsWith("충돌 격자 2"), r.grid],
   ["점프함(시작 높이 +1.5m 이상)", r.maxY > 6 + 1.5, `maxY=${r.maxY}`],
   ["바닥에 착지해 있음", r.grounded === true && r.y >= 6, `y=${r.y}, grounded=${r.grounded}`],
   ["추락 재시작 없음(계단 구간)", r.respawns === 0, `respawns=${r.respawns}`],
   ["악보 타일 생성", r.tiles > 50, `tiles=${r.tiles}`],
   ["타일을 밟아 드럼 울림", r.stepHits > 0, `stepHits=${r.stepHits}`],
+  // 시나리오: 1.8초 달린 뒤 멈춤 → 첫 두 마디는 연주, 셋째 마디(8박)부터 대기 루프
+  ["앞으로 가면 곡 진행(2마디)", r.songBeat >= 7.99, `songBeat=${r.songBeat}`],
+  ["멈추면 곡이 8박에서 멈추고 대기 루프", r.heldBars >= 1 && r.songBeat <= 8.01, `songBeat=${r.songBeat}, heldBars=${r.heldBars}`],
   ["오디오 실행 중", r.state === "running", r.state],
   ["음 이벤트 발생", Object.values(r.fired).every((n) => n > 0), JSON.stringify(r.fired)],
   ["소리 남", r.rms > 0.01, `rms=${r.rms}`],

@@ -1,4 +1,6 @@
+import { PROGRESSION } from "../data/balance";
 import { TRACKS, type NoteEvent, type Song, type TrackId } from "../music/types";
+import { decideBar } from "./progression";
 import { Synth } from "./synth";
 
 const LOOKAHEAD_SEC = 0.12; // 이만큼 앞까지 미리 예약
@@ -11,9 +13,20 @@ export interface FiredNote extends NoteEvent {
   time: number;
 }
 
+/** 예약된 마디 하나: 시작 시각, 박 길이(템포 기어 반영), 곡의 몇 번째 마디인지, 대기 루프인지 */
+interface BarSlot {
+  time: number;
+  spb: number;
+  songBar: number;
+  hold: boolean;
+  gear: number;
+}
+
 /**
  * 음악 시계. 게임의 모든 박자 판정은 프레임 시간이 아니라 이 시계(AudioContext.currentTime)를 따른다.
- * 음은 미리 예약하고, 게임 루프는 drainDue()로 '지금 들리는' 음 이벤트만 꺼내 쓴다.
+ * 곡은 마디 단위로 예약한다. 마디 경계마다 플레이어 위치(progressOf)를 보고 다음 마디로 갈지, 현재 마디를
+ * 드럼·베이스만으로 반복(대기 루프)할지, 템포 기어를 얼마로 할지 정한다. 마디 안에서는 박자가 흔들리지 않는다.
+ * 게임 루프는 drainDue()로 '지금 들리는' 음 이벤트만 꺼내 쓴다.
  */
 export class Conductor {
   readonly ctx = new AudioContext();
@@ -24,10 +37,17 @@ export class Conductor {
   private layers = {} as Record<TrackId, GainNode>;
   private layerOn = {} as Record<TrackId, boolean>;
 
+  /** 플레이어 위치를 곡의 박 단위로 돌려준다. 게임이 설정한다(기본: 위치 정보 없음 → 대기). */
+  progressOf: () => number = () => -Infinity;
+  /** 지금까지 대기 루프로 돈 마디 수 */
+  heldBars = 0;
+
   private song: Song | null = null;
-  private startTime = 0;
-  private nextIndex = 0;
-  private loop = 0;
+  private barsPerLoop = 0;
+  private notesByBar: NoteEvent[][] = [];
+  private nextBarTime = 0;
+  private nextSongBar = 0;
+  private slots: BarSlot[] = [];
   private pending: FiredNote[] = [];
   private timer = 0;
 
@@ -49,27 +69,45 @@ export class Conductor {
     }
   }
 
-  get spb() {
-    return this.song ? 60 / this.song.bpm : 0.5;
-  }
-
   /** 스피커에서 실제로 들리는 시각 (출력 지연 보정) */
   get audibleTime() {
     return this.ctx.currentTime - (this.ctx.outputLatency || 0) - this.ctx.baseLatency;
   }
 
-  /** 곡 시작부터 지난 박 수 (들리는 소리 기준) */
+  /** 시각 t에 울리고 있는 마디 */
+  private slotAt(t: number): BarSlot | undefined {
+    for (let i = this.slots.length - 1; i >= 0; i--) if (this.slots[i].time <= t) return this.slots[i];
+    return undefined;
+  }
+
+  /** 곡의 몇 번째 박까지 진행됐는지 (들리는 소리 기준). 대기 루프 중에는 멈춰 있다. */
   get beat() {
-    return (this.audibleTime - this.startTime) / this.spb;
+    const s = this.slotAt(this.audibleTime);
+    if (!s) return 0;
+    const B = PROGRESSION.beatsPerBar;
+    if (s.hold) return (s.songBar + 1) * B;
+    return s.songBar * B + Math.min(B, (this.audibleTime - s.time) / s.spb);
+  }
+
+  /** 지금 들리는 마디의 템포 기어와 대기 루프 여부 */
+  get gear() {
+    return this.slotAt(this.audibleTime)?.gear ?? 1;
+  }
+  get holding() {
+    return this.slotAt(this.audibleTime)?.hold ?? false;
   }
 
   async start(song: Song) {
     await this.ctx.resume();
     this.stop();
     this.song = song;
-    this.startTime = this.ctx.currentTime + 0.1;
-    this.nextIndex = 0;
-    this.loop = 0;
+    const B = PROGRESSION.beatsPerBar;
+    this.barsPerLoop = song.loopBeats / B;
+    this.notesByBar = Array.from({ length: this.barsPerLoop }, (_, b) => song.notes.filter((n) => Math.floor(n.beat / B) === b));
+    this.nextBarTime = this.ctx.currentTime + 0.1;
+    this.nextSongBar = 0;
+    this.heldBars = 0;
+    this.slots = [];
     this.timer = window.setInterval(() => this.schedule(), TICK_MS);
     this.schedule();
   }
@@ -98,10 +136,15 @@ export class Conductor {
    */
   hit(play: (time: number, out: AudioNode) => void, gridPerBeat: number, maxDelay: number): number {
     const now = this.ctx.currentTime;
-    const step = this.spb / gridPerBeat;
-    const k = (now - this.startTime) / step;
-    const prevGrid = this.startTime + Math.floor(k) * step;
-    const nextGrid = this.startTime + Math.ceil(k) * step;
+    const s = this.slotAt(now);
+    if (!s) {
+      play(now, this.master);
+      return Infinity;
+    }
+    const step = s.spb / gridPerBeat;
+    const k = (now - s.time) / step;
+    const prevGrid = s.time + Math.floor(k) * step;
+    const nextGrid = s.time + Math.ceil(k) * step;
     const wait = nextGrid - now;
     play(wait <= maxDelay ? nextGrid : now, this.master);
     return Math.min(now - prevGrid, wait);
@@ -115,20 +158,30 @@ export class Conductor {
     return this.pending.splice(0, n);
   }
 
+  /** 마디 시작이 예약 범위(LOOKAHEAD) 안에 들어오면 그 마디 전체를 한 번에 예약한다. */
   private schedule() {
     const song = this.song;
     if (!song) return;
+    const B = PROGRESSION.beatsPerBar;
     const horizon = this.ctx.currentTime + LOOKAHEAD_SEC;
-    for (;;) {
-      const note = song.notes[this.nextIndex];
-      const time = this.startTime + (this.loop * song.loopBeats + note.beat) * this.spb;
-      if (time > horizon) break;
-      this.synth.play(note.track, note.midi, time, note.dur * this.spb, this.layers[note.track]);
-      this.pending.push({ ...note, time });
-      if (++this.nextIndex >= song.notes.length) {
-        this.nextIndex = 0;
-        this.loop++;
+    while (this.nextBarTime <= horizon) {
+      const d = decideBar(this.progressOf(), this.nextSongBar);
+      const spb = 60 / (song.bpm * d.gear);
+      // 대기 루프는 직전에 연주한 마디(아직 없으면 첫 마디)를 드럼·베이스만으로 반복한다.
+      const songBar = d.hold ? Math.max(0, this.nextSongBar - 1) : this.nextSongBar;
+      const loopBar = songBar % this.barsPerLoop;
+      const holdTracks: readonly TrackId[] = PROGRESSION.holdTracks;
+      for (const n of this.notesByBar[loopBar]) {
+        if (d.hold && !holdTracks.includes(n.track)) continue;
+        const time = this.nextBarTime + (n.beat - loopBar * B) * spb;
+        this.synth.play(n.track, n.midi, time, n.dur * spb, this.layers[n.track]);
+        this.pending.push({ ...n, time });
       }
+      this.slots.push({ time: this.nextBarTime, spb, songBar, hold: d.hold, gear: d.gear });
+      if (this.slots.length > 8) this.slots.shift();
+      if (d.hold) this.heldBars++;
+      else this.nextSongBar++;
+      this.nextBarTime += B * spb;
     }
   }
 }
