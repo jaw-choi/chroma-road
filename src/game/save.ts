@@ -10,12 +10,13 @@ export interface SaveData {
   levels: Record<UpgradeId, number>;
   clears: number;
   best: number;
+  tutorialDone: boolean;
 }
 
 const KEY = "chroma-road-save-v1";
 
 export function freshSave(): SaveData {
-  return { stones: 0, levels: Object.fromEntries(UPGRADES.map((u) => [u, 0])) as Record<UpgradeId, number>, clears: 0, best: 0 };
+  return { stones: 0, levels: Object.fromEntries(UPGRADES.map((u) => [u, 0])) as Record<UpgradeId, number>, clears: 0, best: 0, tutorialDone: false };
 }
 
 export function loadSave(): SaveData {
@@ -26,6 +27,7 @@ export function loadSave(): SaveData {
       s.stones = Number(raw.stones) || 0;
       s.clears = Number(raw.clears) || 0;
       s.best = Number(raw.best) || 0;
+      s.tutorialDone = raw.tutorialDone === true;
       for (const u of UPGRADES) s.levels[u] = Math.min(SHOP.items[u].max, Number(raw.levels?.[u]) || 0);
     }
   } catch {

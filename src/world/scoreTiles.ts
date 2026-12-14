@@ -21,6 +21,8 @@ export interface ScoreTile {
   midi: number;
   /** 곡에서의 박 위치(반복 포함) */
   beat: number;
+  /** 구덩이 위 다리 타일(그 마디 활성 색으로 칠한다) */
+  overPit: boolean;
 }
 
 /**
@@ -28,6 +30,7 @@ export interface ScoreTile {
  * 색 = 확률표(weights)에서 뽑음(상점에서 확률을 바꾸면 그 색 타일이 늘어난다).
  * 보장 규칙: 마디마다 그 마디의 활성 색(barColors) 타일이 최소 하나 있다. 없으면 그 마디 첫 타일을 활성 색으로 바꾼다.
  * 높이는 타일 구간의 가장 높은 지면 기준이라 지형에 묻히지 않고, 구덩이 위에서는 직전 지면 높이를 이어 써서 다리가 된다.
+ * 다리 규칙: 구덩이 위 타일은 모두 그 마디의 활성 색이다. 음악과 함께 가면 건널 수 있고, 앞질러 달리면 색이 안 맞아 떨어진다.
  */
 export function buildScoreTiles(
   song: Song,
@@ -56,16 +59,17 @@ export function buildScoreTiles(
 
       let ground = -Infinity;
       for (let x = x0; x < x0 + len; x++) ground = Math.max(ground, grid.groundTop(x) ?? -Infinity);
-      if (ground === -Infinity) ground = lastGround; // 구덩이 위
+      const overPit = ground === -Infinity;
+      if (overPit) ground = lastGround; // 구덩이 위
       lastGround = ground;
 
       const beat = loop * song.loopBeats + n.beat;
-      tiles.push({ id: tiles.length, x0, len, y: ground + levelOf(n.midi), color: "red", track: n.track, midi: n.midi, beat });
+      tiles.push({ id: tiles.length, x0, len, y: ground + levelOf(n.midi), color: "red", track: n.track, midi: n.midi, beat, overPit });
     }
   }
 
   const drawn = makeColorSchedule(tiles.length, weights, M.tileSeed);
-  tiles.forEach((t, i) => (t.color = drawn[i]));
+  tiles.forEach((t, i) => (t.color = t.overPit ? barColors[Math.floor(t.beat / B) % barColors.length] : drawn[i]));
   const bars = new Map<number, ScoreTile[]>();
   for (const t of tiles) {
     const b = Math.floor(t.beat / B);

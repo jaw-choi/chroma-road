@@ -142,3 +142,14 @@ export const SHOP = {
   /** 벌점 업그레이드 한 단계당 실수 벌점 감소 */
   penaltyDown: 20,
 };
+
+/** 튜토리얼: 성길 앞부분(구덩이 2개)만 쓰고 실패선을 낮춘다 */
+export const TUTORIAL = {
+  /** 골(빛기둥) 위치 x. 두 번째 구덩이(50~62) 뒤 */
+  goalX: 72.5,
+  /** 실패선 배율 */
+  failScale: 0.5,
+};
+
+/** 떨어지면 빠진 구덩이 시작보다 이만큼 앞(m)에서 다시 시작 */
+export const RESPAWN_BACK = 2;
