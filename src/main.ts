@@ -3,10 +3,15 @@ import { Conductor } from "./audio/conductor";
 import { CANON } from "./music/canon";
 import { TRACKS, type TrackId } from "./music/types";
 import { loadSideMap, type SideMapInfo } from "./world/sideMap";
+import { Character } from "./actors/character";
+import { CAMERA, PLAYER } from "./data/balance";
+import witchGlbUrl from "@pack/Characters/nino_witch/nino_witch.glb?url";
+import witchAnims from "@pack/Characters/nino_witch/nino_witch_anims.json";
 import mapGlbUrl from "@pack/Maps/evermore_side/map_evermore_side.glb?url";
 import mapJson from "@pack/Maps/evermore_side/map_evermore_side.json";
 
-// 12/14 프로토타입: 성길 맵 GLB를 단일 HTML에 넣어 file://에서 표시하고, 캐논을 WebAudio로 연주한다.
+// 12/14 프로토타입: 성길 맵 + 위치 캐릭터(←→ 이동, 달리기/대기 동작)를 단일 HTML에서 표시하고, 캐논을 WebAudio로 연주한다.
+// 아직 충돌이 없어서 높이는 시작 지점에 고정된다(다음 단계에서 복셀 충돌로 교체).
 const MAP = mapJson as unknown as SideMapInfo;
 const TRACK_LABEL: Record<TrackId, string> = { bass: "베이스", chord: "화음", melody: "멜로디", drums: "드럼" };
 
@@ -18,9 +23,16 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xbfe3f2);
 // 맵 json: 카메라는 +z 쪽에서 -z 방향을 본다(오른쪽 = +x). 플레이 줄은 z = lane_z.
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 400);
-const CAM_DIST = 26;
-const CAM_PAN_SPEED = 25; // 프로토타입 확인용 ←→ 카메라 이동 속도(m/s)
-let camX = MAP.spawn[0] + 10;
+let camX = MAP.spawn[0];
+// 맵은 unlit이라 조명이 필요 없고, 캐릭터(Standard 재질)만 이 조명을 받는다.
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(-5, 10, 8);
+scene.add(sun);
+
+const FACE_RIGHT = MAP.spawn[3]; // 맵 json의 시작 방향(+x를 봄)
+let player: Character | null = null;
+const playerPos = new THREE.Vector3(MAP.spawn[0], MAP.spawn[1], MAP.side.lane_z);
 const keys = new Set<string>();
 addEventListener("keydown", (e) => keys.add(e.key));
 addEventListener("keyup", (e) => keys.delete(e.key));
@@ -37,6 +49,16 @@ loadSideMap(mapGlbUrl)
     mapStatus = `맵 불러오기 실패: ${err}`;
     console.error(err);
   });
+
+Character.load(witchGlbUrl, witchAnims.default_weapons)
+  .then((c) => {
+    player = c;
+    c.root.position.copy(playerPos);
+    c.root.rotation.y = FACE_RIGHT;
+    c.play("idle");
+    scene.add(c.root);
+  })
+  .catch((err) => console.error(err));
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
@@ -73,21 +95,31 @@ renderer.setAnimationLoop((now) => {
     for (const n of conductor.drainDue()) fired[n.track]++;
     const beat = Math.max(0, conductor.beat);
     const layers = TRACKS.map((t, i) => `${i + 1} ${TRACK_LABEL[t]} ${conductor!.isLayerOn(t) ? "켜짐" : "꺼짐"}`).join("   ");
-    hud.textContent = `${CANON.title} — ${CANON.composer}  ·  ${CANON.bpm} BPM\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 카메라 이동\n${mapStatus}`;
+    hud.textContent = `${CANON.title} — ${CANON.composer}  ·  ${CANON.bpm} BPM\n마디 ${Math.floor(beat / 4) + 1} · 박 ${Math.floor(beat % 4) + 1}\n${layers}\n숫자 키 1~4로 악기 켜기/끄기 · ←→ 이동\n${mapStatus}`;
   } else {
     hud.textContent = mapStatus;
   }
 
   const dir = (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
-  camX = THREE.MathUtils.clamp(camX + dir * CAM_PAN_SPEED * dt, 0, MAP.size_xyz[0]);
+  if (player) {
+    playerPos.x = THREE.MathUtils.clamp(playerPos.x + dir * PLAYER.moveSpeed * dt, 0.5, MAP.size_xyz[0] - 0.5);
+    player.root.position.copy(playerPos);
+    if (dir !== 0) player.root.rotation.y = dir > 0 ? FACE_RIGHT : -FACE_RIGHT;
+    player.play(dir !== 0 ? "run" : "idle");
+    player.update(dt);
+  }
+  camX += (playerPos.x - camX) * Math.min(1, CAMERA.followRate * dt);
   const lane = MAP.side.lane_z;
-  camera.position.set(camX, MAP.spawn[1] + 6, lane + CAM_DIST);
-  camera.lookAt(camX, MAP.spawn[1] + 3, lane);
+  camera.position.set(camX, playerPos.y + CAMERA.height, lane + CAMERA.distance);
+  camera.lookAt(camX, playerPos.y + 1, lane);
   renderer.render(scene, camera);
 });
 
 // 검증용: ?selftest 로 열면 클릭 없이 시작하고 6초 동안 음량을 재서 상태를 콘솔에 남긴다(헤드리스 크롬 확인용).
 if (new URLSearchParams(location.search).has("selftest")) {
+  // 1.5초 동안 오른쪽 키를 누른 것처럼 움직여 달리기 동작과 이동을 확인한다.
+  keys.add("ArrowRight");
+  setTimeout(() => keys.delete("ArrowRight"), 1500);
   begin().then(() => {
     const analyser = conductor!.ctx.createAnalyser();
     conductor!.output.connect(analyser);
@@ -107,7 +139,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
     setTimeout(() => {
       clearInterval(probe);
       const rms = Math.sqrt(sumSq / count);
-      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+      console.log("SELFTEST " + JSON.stringify({ map: mapStatus, player: player ? +playerPos.x.toFixed(2) : "없음", state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
     }, 6000);
   });
 }
