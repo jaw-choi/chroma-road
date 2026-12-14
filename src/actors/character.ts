@@ -8,6 +8,7 @@ export class Character {
   private mixer: THREE.AnimationMixer;
   private actions = new Map<string, THREE.AnimationAction>();
   private current: THREE.AnimationAction | null = null;
+  private lockLeft = 0; // playFor로 튼 한 번짜리 동작이 끝날 때까지 남은 시간
 
   private constructor(readonly root: THREE.Object3D, clips: THREE.AnimationClip[]) {
     this.mixer = new THREE.AnimationMixer(root);
@@ -33,17 +34,40 @@ export class Character {
     return new Character(gltf.scene, gltf.animations);
   }
 
-  /** 같은 동작이면 무시, 다르면 짧게 섞어서 바꾼다. */
+  /** 같은 동작이면 무시, 다르면 짧게 섞어서 바꾼다. playFor로 튼 동작이 남아 있으면 기다린다. */
   play(name: string) {
+    if (this.lockLeft > 0) return;
+    this.start(name, THREE.LoopRepeat);
+  }
+
+  /** 한 번짜리 동작을 sec초 동안 틀고(그동안 play는 무시), 마지막 자세에서 멈춘다. */
+  playFor(name: string, sec: number) {
+    this.start(name, THREE.LoopOnce, true);
+    this.lockLeft = sec;
+  }
+
+  get busy() {
+    return this.lockLeft > 0;
+  }
+
+  /** playFor로 잡아 둔 동작을 풀어 다음 play가 바로 먹게 한다 */
+  release() {
+    this.lockLeft = 0;
+  }
+
+  private start(name: string, loop: THREE.AnimationActionLoopStyles, restart = false) {
     const next = this.actions.get(name);
     if (!next) throw new Error(`동작 없음: ${name}`);
-    if (next === this.current) return;
+    if (next === this.current && !restart) return;
+    next.setLoop(loop, Infinity);
+    next.clampWhenFinished = loop === THREE.LoopOnce;
     next.reset().play();
-    if (this.current) next.crossFadeFrom(this.current, FADE_SEC, false);
+    if (this.current && this.current !== next) next.crossFadeFrom(this.current, FADE_SEC, false);
     this.current = next;
   }
 
   update(dt: number) {
+    this.lockLeft -= dt;
     this.mixer.update(dt);
   }
 }

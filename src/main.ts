@@ -3,6 +3,7 @@ import { Conductor, measureSong } from "./audio/conductor";
 import { TRACKS, type TrackId } from "./music/types";
 import { loadSideMap, type SideMapInfo } from "./world/sideMap";
 import { Character } from "./actors/character";
+import { Effects } from "./fx/effects";
 import { CAMERA, COLOR_RULE, FAIL_LINE, PLAYER, PROGRESSION, SCORE, SCORE_MAP, STEP_DRUM } from "./data/balance";
 import { failLineAt, HAND_LABEL, ScoreKeeper } from "./game/scoring";
 import { buy, canBuy, colorWeights, loadSave, scoreRules, stonesFor, storeSave, upgradeCost, UPGRADES, type UpgradeId } from "./game/save";
@@ -53,6 +54,12 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 2.2));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4);
 sun.position.set(-5, 10, 8);
 scene.add(sun);
+const fx = new Effects(scene);
+const TILE_TINT: Record<TileColor, number> = { red: 0xff8a7a, yellow: 0xffe27a, blue: 0x8ac4ff };
+/** 동작의 타격 시점(초, 팩 애니 표의 hit_time_sec) */
+const hitTime = (name: string) => witchAnims.animations.find((a) => a.name === name)?.hit_time_sec ?? 0;
+const clipSec = (name: string) => witchAnims.animations.find((a) => a.name === name)?.duration_sec ?? 0;
+let celebrated = false; // 클리어 연출(주문 → 엄지)을 엄지까지 넘겼는지
 
 const FACE_RIGHT = MAP.spawn[3]; // 맵 json의 시작 방향(+x를 봄)
 let player: Character | null = null;
@@ -191,7 +198,7 @@ const failLineNow = () => failLineAt(runTime(), stageFail());
 // 리소스를 모두 불러온 뒤에만 시작할 수 있다. 위치 정보 없이 곡이 시작되면 첫 마디가 대기 루프로 흘러가기 때문.
 const startEl = document.getElementById("start")!;
 let loadMs = 0; // 페이지를 연 뒤 시작할 수 있게 되기까지(ms)
-const ready = Promise.all([loadMap(curStage().map).then(rebuildTiles), characterReady]).then(() => {
+const ready = Promise.all([loadMap(curStage().map).then(rebuildTiles), characterReady, fx.load()]).then(() => {
   loadMs = Math.round(performance.now());
   startEl.textContent = "클릭해서 시작";
   startEl.addEventListener("click", begin, { once: true });
@@ -217,6 +224,8 @@ async function startRun() {
   banner.textContent = "";
   tutorialStep = 0;
   falls = 0;
+  celebrated = false;
+  player?.release();
   body!.teleport(MAP.spawn[0], MAP.spawn[1]);
   await conductor!.start(curStage().song);
   runStart = conductor!.ctx.currentTime;
@@ -234,6 +243,9 @@ function checkStage() {
     save.best = Math.max(save.best, keeper.score);
     if (curStage().tutorial) save.tutorialDone = true;
     storeSave(save);
+    // 클리어 연출: 골을 향해 주문(witch_cast_a, fx_events 규칙대로 빛 → 타격 시점에 마법탄 → 폭발) 뒤 엄지
+    player?.playFor("witch_cast_a", clipSec("witch_cast_a"));
+    fx.playEvent("witch_cast_a", body.x, body.y, MAP.side.lane_z, body.facing, hitTime("witch_cast_a"));
     showResult(line, gained);
     return;
   }
@@ -362,6 +374,11 @@ function playStep(t: ScoreTile) {
   if (stage !== "play" || scored.has(t.id)) return;
   scored.add(t.id);
   const r = keeper.land(t.color, perfectOff);
+  const b = body!;
+  const z = MAP.side.lane_z;
+  fx.spawn("hit_spark", new THREE.Vector3(b.x, b.y + 0.2, z), 1.2, { tint: TILE_TINT[t.color] });
+  if (r.perfect) fx.spawn("sparkle", new THREE.Vector3(b.x, b.y + 0.9, z), 1.6, { dur: 0.6 });
+  if (r.hand) fx.spawn("level_up", new THREE.Vector3(b.x, b.y + 0.9, z), 2.4);
   if (r.hand || r.perfect) {
     handText = [r.hand ? HAND_LABEL[r.hand] : "", r.perfect ? "Perfect" : ""].filter(Boolean).join(" · ");
     handUntil = performance.now() + 1200;
@@ -394,15 +411,31 @@ renderer.setAnimationLoop((now) => {
   updateActiveColor(now / 1000);
 
   if (player && body) {
-    const move = (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
-    const jumpHeld = keys.has(" ") || keys.has("ArrowUp");
+    const canMove = stage !== "cleared"; // 클리어 연출 중에는 멈춘다
+    const move = canMove ? (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0) : 0;
+    const jumpHeld = canMove && (keys.has(" ") || keys.has("ArrowUp"));
+    if (!canMove) jumpQueued = false;
     // 프레임이 길어져도 벽을 뚫지 않게 물리는 1/60초 이하로 나눠 돌린다.
     const steps = Math.min(8, Math.ceil(dt / (1 / 60)));
     let landed: ScoreTile | null = null;
+    let jumped = false;
+    let touched = false;
     for (let i = 0; i < steps; i++) {
       body.update(dt / steps, { move, jumpHeld, jumpPressed: jumpQueued });
       jumpQueued = false;
+      if (body.justJumped) jumped = true;
+      if (body.justLanded) touched = true;
       if (body.justLanded && body.standingOn) landed = body.standingOn;
+    }
+    const z = MAP.side.lane_z;
+    if (jumped) {
+      // 팩 fx_events: jump_start → 발밑에 눕힌 jump_ring
+      player.playFor("jump_start", 0.2);
+      fx.playEvent("jump_start", body.x, body.y, z, body.facing);
+    }
+    if (touched && !landed) {
+      player.playFor("jump_land", 0.15);
+      fx.spawn("dust_puff", new THREE.Vector3(body.x, body.y + 0.3, z), 1);
     }
     if (landed && conductor) playStep(landed);
     if (body.y < MAP.side.kill_y) {
@@ -410,6 +443,7 @@ renderer.setAnimationLoop((now) => {
       const pit = MAP.side.pits.find(([a, b]) => body!.x >= a - 1 && body!.x <= b + 1);
       const rx = pit ? pit[0] - RESPAWN_BACK : MAP.spawn[0];
       body.teleport(rx, laneGrid?.groundTop(Math.floor(rx)) ?? MAP.spawn[1]);
+      fx.spawn("death_poof", new THREE.Vector3(body.x, body.y + 0.9, MAP.side.lane_z), 2);
       respawns++;
       falls++;
       if (stage === "play") keeper.breakCombo();
@@ -420,7 +454,12 @@ renderer.setAnimationLoop((now) => {
     maxY = Math.max(maxY, body.y);
     player.root.position.set(body.x, body.y, MAP.side.lane_z);
     player.root.rotation.y = body.facing > 0 ? FACE_RIGHT : -FACE_RIGHT;
-    player.play(!body.grounded ? "jump_air" : move !== 0 ? "run" : "idle");
+    if (stage === "cleared") {
+      if (!celebrated && !player.busy) {
+        player.playFor("witch_thumbs_up", Infinity);
+        celebrated = true;
+      }
+    } else player.play(!body.grounded ? "jump_air" : move !== 0 ? "run" : "idle");
     player.update(dt);
   }
   const px = body?.x ?? MAP.spawn[0];
@@ -430,6 +469,7 @@ renderer.setAnimationLoop((now) => {
   const lane = MAP.side.lane_z;
   camera.position.set(camX, camY + CAMERA.height, lane + CAMERA.distance);
   camera.lookAt(camX, camY + 1, lane);
+  fx.update(dt);
   renderer.render(scene, camera);
 });
 
@@ -483,7 +523,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
     setTimeout(() => {
       clearInterval(probe);
       const rms = Math.sqrt(sumSq / count);
-      console.log("SELFTEST " + JSON.stringify({ loadMs, map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, score: keeper.score, combo: keeper.combo, breaks: keeper.breaks, perfects: keeper.perfects, failLine: +failLineNow().toFixed(1), failLineAfter: +failLineAt(FAIL_LINE.graceSec + 20, stageFail()).toFixed(1), stageId: curStage().id, tutorialStep, tip: tip.textContent, goalX: goalX(), maxTileEnd: Math.max(...tiles.map((t) => t.x0 + t.len)), pitTiles: tiles.filter((t) => t.overPit).length, pitTilesOff: tiles.filter((t) => t.overPit && t.color !== colorSchedule[Math.floor(t.beat / PROGRESSION.beatsPerBar) % COLOR_SCHEDULE_BARS]).length, stage, failures, songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
+      console.log("SELFTEST " + JSON.stringify({ loadMs, map: mapStatus, player: player && body ? +body.x.toFixed(2) : "없음", y: body ? +body.y.toFixed(2) : null, maxY: +maxY.toFixed(2), grounded: body?.grounded ?? null, respawns, grid: gridStatus, tiles: tiles.length, stepHits, score: keeper.score, combo: keeper.combo, breaks: keeper.breaks, perfects: keeper.perfects, failLine: +failLineNow().toFixed(1), failLineAfter: +failLineAt(FAIL_LINE.graceSec + 20, stageFail()).toFixed(1), stageId: curStage().id, tutorialStep, tip: tip.textContent, goalX: goalX(), maxTileEnd: Math.max(...tiles.map((t) => t.x0 + t.len)), pitTiles: tiles.filter((t) => t.overPit).length, pitTilesOff: tiles.filter((t) => t.overPit && t.color !== colorSchedule[Math.floor(t.beat / PROGRESSION.beatsPerBar) % COLOR_SCHEDULE_BARS]).length, stage, failures, fxSpawned: fx.spawned, songBeat: +conductor!.beat.toFixed(2), barsMissingActive: barsMissingActive(), tileColors: ["red", "yellow", "blue"].map((c) => tiles.filter((t) => t.color === c).length), activeColor, colorChanges, firstColors: colorSchedule.slice(0, 3), heldBars: conductor!.heldBars, gear: conductor!.gear, state: conductor!.ctx.state, beat: +conductor!.beat.toFixed(2), fired, peak: +peak.toFixed(3), rms: +rms.toFixed(4), hiss: +(hf / all).toFixed(4) }));
       // 실패 경로: 실패선 시계를 60초 앞당겨 점수가 실패선 아래로 내려가게 하고, 재시작 뒤 상태를 남긴다.
       runStart -= 60;
       setTimeout(() => {
@@ -510,13 +550,14 @@ if (new URLSearchParams(location.search).has("selftest")) {
               console.log("SELFTEST_MAP " + JSON.stringify({ stageId: curStage().id, mapId, mapStatus, night: (scene.background as THREE.Color).getHex() === 0x1c2340, tiles: tiles.length, barsMissingActive: barsMissingActive(), bodyX: +body!.x.toFixed(1), song: curStage().song.id, bpm: curStage().song.bpm }));
               // 앙코르 강제 클리어: 공명석이 2배로 들어오는지, 결과 화면에 앙코르 다시 버튼이 있는지
               const before = save.stones;
+              const fxBefore = fx.spawned;
               keeper.score = 2500;
               nextToResolve = tiles.length;
               body!.teleport(goalX() + 0.5, body!.y);
               setTimeout(() => {
                 const line = failLineNow();
-                console.log("SELFTEST_ENCORE " + JSON.stringify({ stage, gained: save.stones - before, expected: stonesFor(2500, line) * ENCORE.stoneMult, encoreButton: document.getElementById("encore")?.textContent ?? null, nextButton: !!document.getElementById("next") }));
-              }, 200);
+                console.log("SELFTEST_ENCORE " + JSON.stringify({ stage, gained: save.stones - before, expected: stonesFor(2500, line) * ENCORE.stoneMult, encoreButton: document.getElementById("encore")?.textContent ?? null, nextButton: !!document.getElementById("next"), fxClear: fx.spawned - fxBefore, celebrated }));
+              }, 1500); // 클리어 연출(주문 타격 0.375초 + 마법탄 비행 0.67초 → 폭발)이 끝난 뒤
 
             });
           }, 700);

@@ -143,6 +143,10 @@ const checks = [
   ["스테이지 3 앙코르로 맵 전환(밤의 숲, 그리그 ×1.25)", rm.stageId === "grieg-encore" && rm.bpm === 130 && rm.mapId === "witch" && String(rm.mapStatus).includes("마녀의 숲") && rm.night === true && rm.song === "grieg" && rm.tiles >= 40 && rm.barsMissingActive === 0 && rm.bodyX < 6, mm ? `${rm.stageId} ${rm.bpm}BPM, ${rm.mapStatus}, 밤=${rm.night}, 곡=${rm.song}, 타일 ${rm.tiles}, 누락 마디 ${rm.barsMissingActive}, x=${rm.bodyX}` : "SELFTEST_MAP 없음"],
   ["앙코르 클리어: 공명석 2배, 앙코르 다시 버튼, 마지막 스테이지라 다음 없음", re.stage === "cleared" && re.gained > 0 && re.gained === re.expected && String(re.encoreButton).includes("앙코르 다시") && re.nextButton === false, me ? `공명석 +${re.gained}(기대 ${re.expected}), 버튼 "${re.encoreButton}", 다음=${re.nextButton}` : "SELFTEST_ENCORE 없음"],
   ["실패선 아래면 실패 후 처음부터 재시작", rf.failures === 1 && rf.stage === "play" && rf.score === 0 && rf.breaks === 0 && rf.x < 10 && rf.songBeat < 4, mf ? `failures=${rf.failures}, stage=${rf.stage}, score=${rf.score}, x=${rf.x}, songBeat=${rf.songBeat}` : "SELFTEST_FAIL 없음"],
+  // 팩 이펙트: 자동 플레이 점프마다 jump_ring(fx_events의 jump_start), 활성 타일 착지마다 hit_spark
+  ["점프·착지 이펙트(팩 VFX 시트)", r.fxSpawned >= r.stepHits + 1, `이펙트 ${r.fxSpawned}개, 밟은 타일 ${r.stepHits}`],
+  // 클리어 연출: witch_cast_a의 fx_events(손 빛 → 타격 시점 마법탄 → 끝에서 폭발) 3개, 이어서 엄지
+  ["클리어 연출(주문 이펙트 3개 → 엄지 동작)", re.fxClear >= 3 && re.celebrated === true, me ? `이펙트 ${re.fxClear}개, 엄지=${re.celebrated}` : "SELFTEST_ENCORE 없음"],
   ["오디오 실행 중", r.state === "running", r.state],
   ["음 이벤트 발생", Object.values(r.fired).every((n) => n > 0), JSON.stringify(r.fired)],
   ["소리 남", r.rms > 0.01, `rms=${r.rms}`],

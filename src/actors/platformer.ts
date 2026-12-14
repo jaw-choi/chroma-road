@@ -26,6 +26,7 @@ export class PlatformerBody {
   standingOn: ScoreTile | null = null;
   /** 이번 갱신에서 새로 착지했는지 */
   justLanded = false;
+  justJumped = false;
   private coyote = 0;
   private buffer = 0;
 
@@ -50,7 +51,8 @@ export class PlatformerBody {
 
     this.coyote = this.grounded ? P.coyoteSec : this.coyote - dt;
     this.buffer = input.jumpPressed ? P.jumpBufferSec : this.buffer - dt;
-    if (this.buffer > 0 && this.coyote > 0) {
+    this.justJumped = this.buffer > 0 && this.coyote > 0;
+    if (this.justJumped) {
       this.vy = P.jumpSpeed;
       this.buffer = this.coyote = 0;
     }
