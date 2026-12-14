@@ -17,7 +17,8 @@
 - 사운드는 WebAudio로 합성한다(외부 음원 파일 없음). 저장은 localStorage만 쓴다.
 
 ## 작업 방식
-- 기능 하나를 작게 만들고, 바로 `npm run build`를 돌린 뒤 `dist/index.html`을 file://로 열어서 확인한다.
+- 기능 하나를 작게 만들고, **커밋 전에 `npm run check`**(빌드 + 오프라인 크롬 file:// 자동 검사 + `dist/check.png` 스크린샷)를 통과시킨다. 새 기능은 `?selftest` 결과와 `tools/check.mjs` 검사 항목에 추가한다.
+- 새로 클론하면 `git config core.hooksPath .githooks`로 커밋 보호 장치를 켠다.
 - 수치(HP, 데미지, 스폰 수, 쿨다운)는 `src/data/balance.ts` 한곳에 모은다. 하드코딩하지 않는다.
 - 완료 기준은 "빌드된 단일 HTML에서 동작함"이다. 개발 서버에서만 동작하는 것은 완료가 아니다.
 - 중요한 결정은 `docs/DEV_LOG.md`에 한 줄로 남긴다. 기획안 PDF와 AI 기록 MD의 재료가 된다.
