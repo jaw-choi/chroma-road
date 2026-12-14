@@ -1,4 +1,4 @@
-import { TUTORIAL } from "../data/balance";
+import { STAGE_FAIL_SCALE, TUTORIAL } from "../data/balance";
 import { CANON } from "../music/canon";
 import { GRIEG } from "../music/grieg";
 import { MOZART } from "../music/mozart";
@@ -20,8 +20,8 @@ export interface StageDef {
 }
 
 export const STAGES: StageDef[] = [
-  { id: "tutorial", title: "튜토리얼", song: CANON, map: "evermore", goalX: TUTORIAL.goalX, failScale: TUTORIAL.failScale, tutorial: true },
-  { id: "mozart", title: "스테이지 1", song: MOZART, map: "evermore", goalX: null, failScale: 1, tutorial: false },
-  { id: "offenbach", title: "스테이지 2", song: OFFENBACH, map: "sands", goalX: null, failScale: 1, tutorial: false },
-  { id: "grieg", title: "스테이지 3", song: GRIEG, map: "witch", goalX: null, failScale: 1, tutorial: false },
+  { id: "tutorial", title: "튜토리얼", song: CANON, map: "evermore", goalX: TUTORIAL.goalX, failScale: STAGE_FAIL_SCALE.tutorial, tutorial: true },
+  { id: "mozart", title: "스테이지 1", song: MOZART, map: "evermore", goalX: null, failScale: STAGE_FAIL_SCALE.mozart, tutorial: false },
+  { id: "offenbach", title: "스테이지 2", song: OFFENBACH, map: "sands", goalX: null, failScale: STAGE_FAIL_SCALE.offenbach, tutorial: false },
+  { id: "grieg", title: "스테이지 3", song: GRIEG, map: "witch", goalX: null, failScale: STAGE_FAIL_SCALE.grieg, tutorial: false },
 ];

@@ -62,7 +62,7 @@ export function colorWeights(s: SaveData): Record<TileColor, number> {
 
 /** 업그레이드가 반영된 점수 규칙 */
 export function scoreRules(s: SaveData): typeof SCORE {
-  return { ...SCORE, comboStep: SCORE.comboStep + s.levels.combo * SHOP.comboStepUp, missPenalty: Math.max(0, SCORE.missPenalty - s.levels.penalty * SHOP.penaltyDown) };
+  return { ...SCORE, comboStep: SCORE.comboStep + s.levels.combo * SHOP.comboStepUp, missShare: Math.max(0, SCORE.missShare - s.levels.penalty * SHOP.penaltyShareDown) };
 }
 
 /** 클리어 보상: 실패선을 넘긴 점수 pointsPerStone점마다 공명석 1개 */

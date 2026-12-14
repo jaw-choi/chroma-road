@@ -89,8 +89,10 @@ export const SCORE = {
   comboMultMax: 4,
   /** 활성 색 타일을 놓쳤을 때 남는 콤보 비율(0 = 초기화, 0.5 = 절반) */
   missComboKeep: 0.5,
-  /** 활성 색 타일을 놓치거나 죽을 때마다 깎는 점수. 실수 2번과 4번을 가르는 핵심 값 */
-  missPenalty: 140,
+  /** 활성 색 타일을 놓치거나 죽을 때마다 깎는 고정 점수 */
+  missPenalty: 60,
+  /** 벌점 비율: 실수할 때 지금 점수의 이 비율을 추가로 깎는다 */
+  missShare: 0.3,
   /** 벌점은 지금 점수의 이 비율을 넘지 않는다(점수가 적은 초반에 실수 한 번으로 0점이 되어 바로 실패하지 않게) */
   missMaxShare: 0.8,
   /** 박자 격자에서 이 시간(초) 이내로 밟으면 Perfect */
@@ -139,16 +141,25 @@ export const SHOP = {
   weightStep: 1,
   /** 콤보 업그레이드 한 단계당 콤보 증가폭(comboStep) 증가 */
   comboStepUp: 0.02,
-  /** 벌점 업그레이드 한 단계당 실수 벌점 감소 */
-  penaltyDown: 20,
+  /** 벌점 업그레이드 한 단계당 벌점 비율(missShare) 감소 */
+  penaltyShareDown: 0.05,
 };
 
-/** 튜토리얼: 성길 앞부분(구덩이 2개)만 쓰고 실패선을 낮춘다 */
+/** 튜토리얼: 성길 앞부분(구덩이 2개)만 쓴다 */
 export const TUTORIAL = {
   /** 골(빛기둥) 위치 x. 두 번째 구덩이(50~62) 뒤 */
   goalX: 72.5,
-  /** 실패선 배율 */
-  failScale: 0.5,
+};
+
+/**
+ * 스테이지별 실패선 배율(FAIL_LINE × 배율). 곡마다 타일 수·점수 규모가 달라서 `npm run sim -- --search`로
+ * 목표(실수 2번 ≥85% 통과, 4번 ≤20% 통과. 튜토리얼은 4번도 ≥80%)를 만족하는 구간의 가운데 값을 골랐다.
+ */
+export const STAGE_FAIL_SCALE: Record<string, number> = {
+  tutorial: 0.23,
+  mozart: 4.02,
+  offenbach: 4.69,
+  grieg: 2.17,
 };
 
 /** 떨어지면 빠진 구덩이 시작보다 이만큼 앞(m)에서 다시 시작 */

@@ -250,7 +250,7 @@ const UPGRADE_LABEL: Record<UpgradeId, string> = {
   yellow: "노랑이 더 자주 나옴",
   blue: "파랑이 더 자주 나옴",
   combo: `콤보 배수 증가폭 +${SHOP.comboStepUp}`,
-  penalty: `실수 벌점 −${SHOP.penaltyDown}`,
+  penalty: `실수 벌점 −${Math.round(SHOP.penaltyShareDown * 100)}%p`,
 };
 
 /** 결과 화면과 상점: 공명석으로 확률과 규칙을 업그레이드하고 다시 도전한다 */
