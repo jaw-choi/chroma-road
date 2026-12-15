@@ -262,7 +262,33 @@ function removeBolt(b: Bolt) {
   b.mesh.geometry.dispose();
   b.mesh.material.dispose();
 }
+const shadowGeo = new T.CircleGeometry(1, 24);
+const shadowMat = new T.MeshBasicMaterial({
+  color: 0x130f24,
+  transparent: true,
+  opacity: 0.32,
+  depthWrite: false,
+});
+const shadows = Array.from({ length: B.maxEnemies + 1 }, () => {
+  const shadow = new T.Mesh(shadowGeo, shadowMat);
+  shadow.rotation.x = -Math.PI / 2;
+  scene.add(shadow);
+  return shadow;
+});
+function updateShadows() {
+  shadows.forEach((shadow, i) => {
+    const enemy = mobs[i - 1];
+    shadow.visible = i === 0 || !!enemy;
+    if (!shadow.visible) return;
+    const radius = i === 0 ? 0.54 - y * 0.08 : enemy.boss ? 0.93 : 0.44;
+    shadow.scale.set(radius, radius * 0.68, 1);
+    shadow.position.copy(
+      pos(i === 0 ? x : enemy.x, 0.025, i === 0 ? 0.18 : -0.12),
+    );
+  });
+}
 function clearField() {
+  shadows.forEach((s) => (s.visible = false));
   if (player) scene.remove(player.root);
   for (const e of mobs) scene.remove(e.c.root);
   bolts.forEach(removeBolt);
@@ -531,11 +557,30 @@ function strike(e: Enemy, power: number, freeze = 0) {
     fx.spawn("death_poof", pos(e.x, 0.8, 0.2), 1.7);
   }
 }
+function glow(rgb: string) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "white");
+  g.addColorStop(0.32, rgb);
+  g.addColorStop(1, rgb + "00");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const map = new T.CanvasTexture(canvas);
+  map.colorSpace = T.SRGBColorSpace;
+  return new T.SpriteMaterial({ map, transparent: true, depthWrite: false });
+}
+const redGlow = glow("#ff432d"),
+  blueGlow = glow("#42dfff");
 function bolt(sx: number, dir: number, hostile: boolean, power: number) {
   const mesh = new T.Mesh(
     new T.SphereGeometry(hostile ? 0.21 : 0.16, 12, 8),
     new T.MeshBasicMaterial({ color: hostile ? 0xff4038 : 0xb2fbff }),
   );
+  const aura = new T.Sprite(hostile ? redGlow : blueGlow);
+  aura.scale.setScalar(1.25);
+  mesh.add(aura);
   mesh.position.copy(pos(sx, 1, 0.32));
   scene.add(mesh);
   bolts.push({
@@ -668,7 +713,8 @@ function playerTick(dt: number) {
   );
   player.root.position.copy(pos(x, y, 0.18));
   player.root.rotation.y = (face * Math.PI) / 2;
-  player.root.visible = inv <= 0 || dash > 0 || Math.floor(inv * 15) % 3 !== 0;
+  player.root.visible =
+    waveTime < 1 || inv <= 0 || dash > 0 || Math.floor(inv * 15) % 3 !== 0;
   player.update(dt);
 }
 function enemyTick(e: Enemy, dt: number) {
@@ -763,8 +809,6 @@ function tick(dt: number) {
         b.life = 0;
       }
     } else {
-      if (Math.floor((b.life + dt) * 14) !== Math.floor(b.life * 14))
-        fx.spawn("witch_magic_bolt", pos(b.x, 1, 0.3), 0.85, { dur: 0.11 });
       for (const e of mobs)
         if (e.hp > 0 && !b.hit.has(e) && Math.abs(e.x - b.x) < 0.65) {
           strike(e, b.power);
@@ -775,6 +819,7 @@ function tick(dt: number) {
     removeBolt(b);
     return false;
   });
+  updateShadows();
   fx.update(dt);
   shake = Math.max(0, shake - dt);
   cam.position.x = center + shake * (Math.random() - 0.5);
