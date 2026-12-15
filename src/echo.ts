@@ -174,10 +174,10 @@ function title() {
     `<div class="stars"></div><div class="banner">✧　 MIRROR ARENA　 /　 01</div><div class="art">${dial()}<div class="portraits"></div></div>
  <div class="intro"><div class="overline">과거의 나와 벌이는 1 대 1 결투</div>
  <h1>ECHO<br><em>DUEL</em></h1>
- <p>오늘의 승자가 다음 상대가 됩니다.<br>몬스터를 쓰러뜨리고, 그 자리에서 방금 전의 나를 넘어서세요.</p>
+ <p>이번 결투에서 이긴 내가 다음 상대가 됩니다.<br>몬스터를 쓰러뜨리고, 그 자리에서 방금 전의 나를 넘어서세요.</p>
  <div class="roles">${portraits.map((src, i) => `<button class="role"><img src="${src}"><span><b>${names[i]}</b>${i ? "원거리 · 빙결" : "연속 베기 · 화염"}</span><kbd>${i + 1}</kbd></button>`).join("")}</div>
  <button class="launch" id="start">첫 결투 시작　 <small>ENTER</small> <strong>→</strong></button></div>
- <div class="footer">3개 지역　 /　 30연승 도전　 /　 결투당 최대 20초</div>`,
+ <div class="footer">3개 지역　 /　 30라운드　 /　 결투당 최대 20초</div>`,
   );
   document
     .querySelectorAll<HTMLElement>(".role")
@@ -510,7 +510,7 @@ function result() {
  <p>${(loop.t / FPS).toFixed(2)}초　·　내 체력 ${loop.hp}　·　상대 체력 ${loop.enemyHP}　·　완벽 회피 ${loop.dodges}회</p>
  <div class="recap"><canvas id="route" width="1080" height="125"></canvas></div>
  <p>${final ? "모든 결투를 다시 볼 수 있습니다." : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 방금 이긴 ${names[loop.hero]}가 상대입니다.<br>${(loop.t / FPS).toFixed(1)}초 동안의 행동을 반복합니다. 상대 공격력 +${Math.round((loop.round + 1) * 1.8)}%` : loop.past ? "상대 기록은 그대로입니다. 붉은 공격 시점을 보고 K로 회피한 뒤 반격하세요." : "가까이 다가가 J를 누르고 L로 필살기를 사용하세요."}</p>
- <div class="row"><button id="review">▷ 결투 다시 보기</button>${final ? "" : `<button id="redo">다시 도전　R</button>`}</div>
+ <div class="row"><button id="review">▷ 결투 다시 보기</button>${win && !final ? `<button id="redo">기록 다시 쓰기　R</button>` : ""}</div>
  ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="next">${regions[Math.floor((loop.round + 1) / 10)]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="sword">1　검사</button><button class="gold" id="mage">2　마녀</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
  <button id="back">처음으로</button>`,
   );
@@ -533,7 +533,7 @@ function result() {
             loop)
         : loop,
     );
-  if (!final) $("redo").onclick = () => begin(loop.round);
+  if (win && !final) $("redo").onclick = () => begin(loop.round);
   $("back").onclick = title;
   if (win && !final) {
     $("sword").onclick = () => next(0);

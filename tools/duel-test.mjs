@@ -65,3 +65,17 @@ console.log(
   "PASS 30 duels, alternating spawns, exact replay, past-self KO, timeout, victory-only recording, counters",
   counters,
 );
+
+// Repeating the same winning opening loses. Dodging just one volley reverses it.
+function stationaryMage(previous, dodgeAt = -1) {
+  const d = new Duel(1, previous ? 1 : 0, previous);
+  while (!d.done) d.step({ ...idle, hit: true, dash: d.t === dodgeAt });
+  return d;
+}
+const mage = stationaryMage().record();
+const repeat = stationaryMage(mage),
+  adapt = stationaryMage(mage, 24);
+assert.equal(repeat.hp, 0);
+assert.ok(repeat.enemyHP > 0);
+assert.ok(adapt.won && adapt.dodges === 1);
+console.log("PASS mage rematch: same input loses, one timed dodge wins");
