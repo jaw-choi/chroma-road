@@ -561,7 +561,7 @@ function drawRanges(m: Moments) {
         low: b.y - shotHeight,
         high: b.y + shotHeight,
       },
-      b.reflected ? "#ffe95c" : b.owner ? "#62fff2" : "#ff605e",
+      b.reflected || b.finisher ? "#ffe95c" : b.owner ? "#62fff2" : "#ff605e",
       true,
       true,
     );
@@ -574,13 +574,19 @@ function paint(m: Moments, t: number) {
     a.c.root.position.copy(pos(f.x, f.y, z));
     a.c.root.rotation.y = (f.dir * Math.PI) / 2;
     a.c.sample(f.pose, f.phase);
-    const blink = f.down > 0 && Math.floor(f.down / 5) % 2 === 1;
-    a.c.root.visible = !blink || reduced.matches;
+    const fade =
+      f.down > 0 && (reduced.matches || Math.floor(f.down / 7) % 2 === 0);
 
     a.tag.classList.toggle("invulnerable", f.down > 0);
     a.shield.hidden = !f.parry;
     if (f.parry) place(a.shield, pos(f.x, f.y + 1, 0.6));
     for (const material of a.disposed) {
+      if (material.transparent !== fade) {
+        material.transparent = fade;
+        material.opacity = fade ? 0.32 : 1;
+        material.depthWrite = !fade;
+        material.needsUpdate = true;
+      }
       const em = material.emissive;
       if (!em) continue;
       if (f.flash > 0)
@@ -1013,6 +1019,10 @@ async function boot() {
             round: loop?.round,
             parries: loop?.parries,
             cooldown: loop?.history[frame]?.attackCD,
+            hip: actors[1].c.root
+              .getObjectsByProperty("isBone", true)
+              .find((b) => /Hips$/.test(b.name))?.position.z,
+            opacities: actors.map((a) => a.disposed[0]?.opacity),
             reflected: loop?.shots.some((b) => b.reflected),
             enemyHP: loop?.enemyHP,
             won: loop?.won,

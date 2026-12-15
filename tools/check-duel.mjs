@@ -56,13 +56,16 @@ try {
   assert.equal(q2.units[1].pose, "sword_b");
   const q3 = await step(28 / 60);
   assert.equal(q3.units[1].pose, "sword_c");
+  assert.ok(Math.abs(q3.hip) <= 0.2);
   await shot("finisher");
   const up = await step(24 / 60);
   assert.ok(up.units[0].down > 0 && up.units[0].y > 1.5);
   await shot("air");
-  const ground = await step(25 / 60);
+  const blink = await step(7 / 60);
+  const ground = await step(18 / 60);
   assert.ok(ground.units[0].down > 0 && !ground.units[0].y);
   await shot("down");
+  assert.notEqual(up.opacities[0], blink.opacities[0]);
   assert.equal((await step(20 / 60)).units[0].down, 0);
   await k.press("e");
   assert.ok((await step(1 / 60)).units[1].dash);

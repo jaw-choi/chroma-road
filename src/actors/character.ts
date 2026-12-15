@@ -1,4 +1,4 @@
-import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
+﻿import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
@@ -6,6 +6,7 @@ const FADE_SEC = 0.15;
 
 /** 팩 캐릭터(GLB) 하나: 모델, 무기 표시, 동작 전환. 동작은 팩에 든 클립만 쓴다. */
 export class Character {
+  private readonly hips?: THREE.Object3D;
   private mixer: THREE.AnimationMixer;
   private actions = new Map<string, THREE.AnimationAction>();
   private current: THREE.AnimationAction | null = null;
@@ -15,6 +16,9 @@ export class Character {
     readonly root: THREE.Object3D,
     private clips: THREE.AnimationClip[],
   ) {
+    this.hips = root
+      .getObjectsByProperty("isBone", true)
+      .find((bone) => /Hips$/.test(bone.name));
     this.mixer = new THREE.AnimationMixer(root);
     for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
   }
@@ -33,6 +37,16 @@ export class Character {
     }
     next.time = seconds % next.getClip().duration;
     this.mixer.update(0);
+    // The three sword clips include cumulative forward travel. Movement in the
+    // duel is simulated, so keep only the small weight shift within each swing.
+    if (this.hips && /^sword_[abc]$/.test(name)) {
+      const origin = name === "sword_a" ? 0 : name === "sword_b" ? 0.81 : 0.55;
+      this.hips.position.z = THREE.MathUtils.clamp(
+        (this.hips.position.z - origin) * 0.25,
+        -0.12,
+        0.2,
+      );
+    }
   }
 
   static async load(glbUrl: string, weapons: string[]): Promise<Character> {
