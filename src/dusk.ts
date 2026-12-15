@@ -456,8 +456,7 @@ function spawn() {
   const id = boss
     ? [5, 7, 9][region]
     : 2 +
-      ((spawned * 3 + wave) %
-        [2, 3, 4, 5, 5, 6, 7, 7, 7, 7, 8, 8, 8, 8, 8][wave]);
+      ((spawned + wave) % [2, 2, 4, 5, 5, 6, 7, 7, 7, 7, 8, 8, 8, 8, 8][wave]);
   const c = models[id].copy(),
     scale = (boss ? 2.8 : 1.42) / meta[id].height_m;
   c.root.scale.setScalar(scale);
@@ -810,6 +809,38 @@ async function boot() {
   ]);
   scene.add(...maps);
   title();
+  if (location.search === "?selftest") {
+    Object.assign(window, {
+      arenaTest: {
+        step(seconds: number) {
+          for (let i = 0; i < Math.round(seconds * 60) && mode === "fight"; i++)
+            tick(1 / 60);
+          renderer.render(scene, cam);
+          return {
+            mode,
+            wave,
+            kills,
+            hp,
+            elapsed,
+            x,
+            y,
+            skillCD,
+            dashCD,
+            rank,
+            region,
+            spawned,
+            monsters: mobs.map((e) => e.id),
+          };
+        },
+        stage(n: number) {
+          wave = n;
+          begin();
+        },
+      },
+    });
+    renderer.render(scene, cam);
+    return;
+  }
   let last = performance.now();
   function frame(now: number) {
     let dt = Math.min(0.1, (now - last) / 1000);
