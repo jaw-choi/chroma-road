@@ -32,7 +32,9 @@ try {
   const block = await step(4 / 60);
   assert.ok(block.units[1].parry);
   await shot("check");
-  const reflect = await step(0.15);
+  const reflect = await step(5 / 60);
+  await p.evaluate(() => window.testLoop.renderImpact());
+  await shot("parry");
   assert.equal(reflect.parries, 1);
   assert.equal(reflect.reflected, true);
   await k.press("Escape");

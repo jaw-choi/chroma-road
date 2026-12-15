@@ -90,6 +90,7 @@ function pop(x: number, y: number, msg: string, color = "#fff4cd") {
   el.style.color = color;
   place(el, pos(x, y, 0.5));
   el.onanimationend = () => el.remove();
+  return el;
 }
 let audio: AudioContext | undefined,
   muted = false;
@@ -225,7 +226,8 @@ type Actor = {
   c: Character;
   tag: HTMLElement;
   shadow: T.Mesh;
-  disposed: T.Material[];
+  shield: HTMLElement;
+  disposed: T.MeshStandardMaterial[];
 };
 
 let actors: Actor[] = [],
@@ -237,45 +239,74 @@ const circle = new T.CircleGeometry(1, 32),
     opacity: 0.38,
     depthWrite: false,
   });
+function glowTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d")!,
+    g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "#fff");
+  g.addColorStop(0.28, "#ffffffe0");
+  g.addColorStop(1, "#ffffff00");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  return new T.CanvasTexture(canvas);
+}
+const glow = glowTexture(),
+  halos = [0xff3518, 0x21ebff, 0xffbd21].map(
+    (color) =>
+      new T.SpriteMaterial({
+        map: glow,
+        color,
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+      }),
+  );
 const ball = new T.SphereGeometry(0.17, 10, 8),
-  orb = [0xff493e, 0x84ffff].map((color) => new T.MeshBasicMaterial({ color }));
+  orb = [0xff5948, 0xb7ffff, 0xffec84].map(
+    (color) => new T.MeshBasicMaterial({ color }),
+  );
 function actor(id: number, tint: string | null, cls: string, txt: string) {
   const c = models[id].copy(),
-    disposed: T.Material[] = [];
-  if (tint)
-    c.root.traverse((obj) => {
-      const mesh = obj as T.Mesh;
-      if (!mesh.isMesh) return;
-      const colorize = (mat: T.Material) => {
-        const m = mat.clone() as T.MeshStandardMaterial;
-        m.color.set(tint);
-        m.emissive?.set(tint).multiplyScalar(0.19);
-        m.transparent = false;
-        m.opacity = 1;
-        m.depthWrite = true;
-        disposed.push(m);
-        return m;
-      };
-      mesh.material = Array.isArray(mesh.material)
-        ? mesh.material.map(colorize)
-        : colorize(mesh.material);
-    });
+    disposed: T.MeshStandardMaterial[] = [];
+  c.root.traverse((obj) => {
+    const mesh = obj as T.Mesh;
+    if (!mesh.isMesh) return;
+    const colorize = (mat: T.Material) => {
+      const m = mat.clone() as T.MeshStandardMaterial;
+      if (tint) m.color.set(tint);
+      m.emissive?.set(tint ?? 0).multiplyScalar(0.19);
+      m.transparent = false;
+      m.opacity = 1;
+      m.depthWrite = true;
+      disposed.push(m);
+      return m;
+    };
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map(colorize)
+      : colorize(mesh.material);
+  });
   const shadow = new T.Mesh(circle, shade);
   shadow.rotation.x = -Math.PI / 2;
   group.add(c.root, shadow);
   const tag = label(cls, txt);
   if (tint) tag.style.color = tint;
-  return { c, tag, shadow, disposed };
+  return { c, tag, shadow, disposed, shield: label("parryShield") };
 }
 function release(a: Actor) {
   group.remove(a.c.root, a.shadow);
   a.tag.remove();
+  a.shield.remove();
   a.disposed.forEach((m) => m.dispose());
   a.c.root.traverse((o) => {
     if (o instanceof T.SkinnedMesh) o.skeleton.dispose();
   });
 }
 function clear() {
+  freeze = 0;
+  $("world")
+    .getAnimations()
+    .forEach((a) => a.cancel());
   actors.forEach(release);
   actors = [];
 
@@ -322,7 +353,7 @@ function buildHUD() {
   hud.innerHTML = `<div class="duelBar live ${right ? "right" : ""}"><strong>나　/　${names[loop.hero]}</strong><span id="health"></span><div class="bar"><div id="hp"></div></div></div>
  <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><div id="enemyHP"></div></div></div>
  <div class="wave"><em>${regions[loop.region]}　 ·　 ${loop.round + 1} / ${ROUNDS}</em><span id="timer"></span></div>
- <div class="tip" id="tip"></div><div id="flash"></div>
+ <div class="tip" id="tip"></div><div id="flash"></div><div id="combo"></div>
  <div class="skills"><span><kbd>A D</kbd> 이동</span><span><kbd>Space</kbd> 점프</span><span><kbd>J</kbd> 연속 공격</span><span><kbd>F</kbd> <strong id="parry"></strong></span><span><kbd>K</kbd> <strong id="dash"></strong></span><span><kbd>L</kbd> <strong id="skill"></strong></span></div>
  <div id="track"><div class="tracksHead"><span>${loop.past ? "<strong>● 과거의 나</strong>　 /　 " : ""}● 내 기록</span><span>│ 공격　 ◆ 필살기　 ━ 회피　 <b>━ 패링</b></span></div>
  <canvas id="lanes" width="1600" height="${loop.past ? 52 : 28}"></canvas><div id="needle"></div></div>`;
@@ -370,6 +401,8 @@ function mark(
 }
 
 function display(m: Moments, t: number) {
+  $("combo").textContent = m.combo >= 3 ? m.combo + " HIT" : "";
+  $("parry").classList.toggle("goldText", m.units[1].parry);
   $("health").textContent = m.hp + " / " + limits[loop.hero];
   $("hp").style.width = (m.hp / limits[loop.hero]) * 100 + "%";
   $("enemyHealth").textContent = m.enemyHP + " / " + loop.maxEnemy;
@@ -413,6 +446,7 @@ function display(m: Moments, t: number) {
   }
   $("needle").style.left = (100 * t) / LENGTH + "%";
 }
+
 function paint(m: Moments, t: number) {
   m.units.forEach((f, i) => {
     const a = actors[i],
@@ -420,6 +454,16 @@ function paint(m: Moments, t: number) {
     a.c.root.position.copy(pos(f.x, f.y, z));
     a.c.root.rotation.y = (f.dir * Math.PI) / 2;
     a.c.sample(f.pose, f.phase);
+    a.shield.hidden = !f.parry;
+    if (f.parry) place(a.shield, pos(f.x, f.y + 1, 0.6));
+    for (const material of a.disposed) {
+      const em = material.emissive;
+      if (!em) continue;
+      if (f.flash > 0)
+        em.set(i ? 0xffbbae : 0xfff1c4).multiplyScalar(f.flash * 0.27);
+      else if (f.parry) em.set(0xffc341).multiplyScalar(0.38);
+      else em.set(!i && loop.past ? 0xff6864 : 0).multiplyScalar(0.19);
+    }
     a.shadow.position.copy(pos(f.x, 0.026, z));
     a.shadow.scale.set(0.55, 0.38, 1);
     const overlap = Math.abs(m.units[0].x - m.units[1].x) < 1.25;
@@ -434,11 +478,16 @@ function paint(m: Moments, t: number) {
             : "도도냥";
       a.tag.classList.toggle("warn", !!m.wind);
     } else a.tag.textContent = f.guard ? "회피" : m.bonus ? "반격 ▼" : "나 ▼";
+    if (f.parry) a.tag.textContent = "◇ 패링";
+    else if (f.stun > 14) a.tag.textContent = "경직";
+    a.tag.classList.toggle("ready", f.parry);
   });
   for (let i = 0; i < Math.max(projectiles.length, m.shots.length); i++) {
     const b = m.shots[i];
     if (!projectiles[i]) {
       const mesh = new T.Mesh(ball, orb[0]);
+      const trail = new T.Sprite(halos[0]);
+      mesh.add(trail);
       group.add(mesh);
       projectiles.push(mesh);
     }
@@ -446,7 +495,12 @@ function paint(m: Moments, t: number) {
     mesh.visible = !!b;
     if (b) {
       mesh.position.copy(pos(b.x, b.y, 0.53));
-      mesh.material = orb[b.owner];
+      const index = b.reflected ? 2 : b.owner;
+      mesh.material = orb[index];
+      const trail = mesh.children[0] as T.Sprite;
+      trail.material = halos[index];
+      trail.scale.set(b.reflected ? 2.3 : 1.5, 0.78, 1);
+      trail.position.x = -b.dir * 0.23;
       mesh.scale.setScalar(b.owner ? 1 : 1.34);
     }
   }
@@ -464,10 +518,70 @@ function pulse(msg: string) {
     { duration: 950, fill: "forwards" },
   );
 }
+let freeze = 0;
+const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+function impact(x: number, y: number, force: number, parry = false) {
+  if (mode === "fight")
+    freeze = Math.max(freeze, parry ? 0.092 : force === 2 ? 0.072 : 0.038);
+  const ring = label("impact" + (parry ? " goldRing" : ""));
+  place(ring, pos(x, y, 0.6));
+  ring.onanimationend = () => ring.remove();
+  if (!reduced.matches) {
+    const d = force * 3;
+    $("world")
+      .getAnimations()
+      .forEach((a) => a.cancel());
+    $("world").animate(
+      [0, -1, 0.6, -0.36, 0.19, 0].map((k) => ({
+        transform:
+          "scale(1.017) translate(" + d * k + "px," + d * k * 0.58 + "px)",
+      })),
+      { duration: force === 2 ? 185 : 115 },
+    );
+  }
+  sound(force === 2 ? 155 : 208, 0.14, 36, 0.095);
+  if (!audio || muted || testing) return;
+  const buf = audio.createBuffer(
+      1,
+      Math.floor(audio.sampleRate * 0.085),
+      audio.sampleRate,
+    ),
+    data = buf.getChannelData(0);
+  for (let i = 0; i < data.length; i++)
+    data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 4;
+  const src = audio.createBufferSource(),
+    g = audio.createGain(),
+    filter = audio.createBiquadFilter();
+  src.buffer = buf;
+  filter.type = "lowpass";
+  filter.frequency.value = parry ? 7800 : 2400;
+  g.gain.value = 0.12 * force;
+  src.connect(filter).connect(g).connect(audio.destination);
+  src.start();
+}
 function effects(m: Moments) {
+  const heavy = m.events.some((e) => e.type === "heavy");
   for (const { type, x, n, owner } of m.events) {
     const mine = owner === 1;
     switch (type) {
+      case "guard":
+        sound(500, 0.12, 890, 0.025);
+        break;
+      case "parry": {
+        const y = m.units[owner].y + 1;
+        impact(x, y, 2, true);
+        fx.spawn("swordsman_parry", pos(x, y, 0.55), 3.2);
+        pulse(
+          mine
+            ? n
+              ? "패링  ·  마법탄 반사"
+              : "패링  ·  반격 기회"
+            : "상대 패링!",
+        );
+        sound(1240, 0.38, 970, 0.065, "sine");
+        sound(1980, 0.27, 1720, 0.04, "sine");
+        break;
+      }
       case "bolt":
         sound(mine ? 740 : 390, 0.17, 220);
         break;
@@ -484,12 +598,26 @@ function effects(m: Moments) {
         sound(420, 0.2, 60);
         break;
       case "damage":
-        pop(x, 2.2, String(n), mine ? "#ffeb9d" : "#7bfaff");
-        if (mine) {
-          sound(190, 0.09, 49, 0.05, "square");
-          fx.spawn("hit_spark", pos(x, 1, 0.45), 1.3);
+      case "hurt": {
+        const y = m.units[1 - owner].y + 1;
+        impact(x, y, heavy ? 2 : 1);
+        const el = pop(
+          x,
+          y + 1.55,
+          mine ? String(n) : "−" + n,
+          mine ? "#ffeb9d" : "#ff897a",
+        );
+        if (heavy) el.classList.add("critical");
+        fx.spawn("hit_spark", pos(x, y, 0.56), heavy ? 2.35 : 1.48, {
+          tint: mine ? 0xffeeab : 0xff7567,
+        });
+        if (!mine) {
+          $("game").classList.add("hurt");
+          setTimeout(() => $("game").classList.remove("hurt"), 145);
         }
+        if (heavy) fx.spawn("dust_puff", pos(x, 0.24), 2.5);
         break;
+      }
       case "slash":
         fx.spawn("swordsman_slash_wide", pos(x, 1, 0.42), 2.65, {
           tint: mine ? 0xffffff : 0xff5252,
@@ -506,12 +634,6 @@ function effects(m: Moments) {
             { tint: mine ? 0xffffff : 0xff5555 },
           );
         if (mine) sound(100, 0.55, 800, 0.09);
-        break;
-      case "hurt":
-        pop(x, 2.5, "−" + n, "#ff9080");
-        sound(130, 0.3, 38, 0.09);
-        $("game").classList.add("hurt");
-        setTimeout(() => $("game").classList.remove("hurt"), 180);
         break;
       case "swing":
         fx.spawn("dust_puff", pos(x, 0.4), 1.4, { tint: 0xff6252 });
@@ -662,6 +784,12 @@ window.addEventListener("blur", () => {
   if (mode === "fight") pause();
 });
 function advance(dt: number, draw = true) {
+  if (mode === "fight" && draw && freeze > 0) {
+    const heldTime = Math.min(dt, freeze);
+    freeze -= heldTime;
+    dt -= heldTime;
+    if (dt <= 0) return;
+  }
   acc += dt * FPS * (mode === "replay" ? speed : 1);
   if (mode === "fight") {
     while (acc >= 1 && mode === "fight") {
@@ -669,6 +797,10 @@ function advance(dt: number, draw = true) {
       const m = loop.step(input());
       frame = loop.t - 1;
       if (draw) effects(m);
+      if (draw && freeze > 0 && !loop.done) {
+        acc = 0;
+        break;
+      }
       if (loop.done) {
         if (draw) paint(m, frame);
         if (loop.won) {
@@ -722,6 +854,11 @@ async function boot() {
   if (testing) {
     Object.assign(window, {
       testLoop: {
+        renderImpact() {
+          effects(loop.history[frame]);
+          fx.update(0.033);
+          renderer.render(scene, cam);
+        },
         step(n: number) {
           advance(n, false);
           if (loop?.history[frame]) paint(loop.history[frame], frame);
