@@ -12,7 +12,7 @@ for (let region = 0; region < 3; region++) {
         move: Math.abs(x - dest) > 0.1 ? Math.sign(dest - x) : 0,
         skill: i % 410 === 95,
         hit: true,
-        jump: false,
+        jump: l.rift?.left===23,
         dash: false,
       });
       for (let j = 0; j < r; j++)
@@ -26,3 +26,4 @@ for (let region = 0; region < 3; region++) {
   }
 }
 assert.equal(gateAt(119), -1);
+

@@ -61,6 +61,7 @@ export type Stats = {
   boss: boolean;
 };
 export type Moments = {
+  rift: { x: number; left: number } | null;
   units: Frame[];
   enemies: Enemy[];
   shots: Shot[];
@@ -114,6 +115,7 @@ export class Loop {
   lock = 0;
   speed = 1;
   special = false;
+  rift: Moments["rift"] = null;
   bossRound: boolean;
   constructor(hero: number, region: number, tapes: Tape[]) {
     this.hero = hero;
@@ -372,6 +374,23 @@ export class Loop {
     const player = this.move(input),
       units = [...this.tapes.map((a) => a.frames[this.t]), player];
     this.seals(units);
+    // Lock the warning to a past position. Each successful jump buys a counterattack.
+    if (this.round >= 2 && this.t % 210 === 60) {
+      this.rift = { x: player.x, left: 72 };
+      this.event("warn", player.x);
+    }
+    if (this.rift && --this.rift.left <= 0) {
+      const dx = Math.abs(player.x - this.rift.x);
+      this.event("rift", this.rift.x);
+      if (dx < 1.6 && player.y < 1.05 && !player.dash)
+        this.hurt(player.x, 36 + this.region * 3);
+      else if (dx < 1.6) {
+        this.event("counter", player.x);
+        for (const e of this.mobs)
+          this.strike(e, this.round, e.boss ? 115 : 50);
+      }
+      this.rift = null;
+    }
     units.forEach((f, i) => this.act(f, i, this.tapes[i]?.hero ?? this.hero));
     this.mobs = this.mobs.filter((e) => e.hp > 0);
     for (const e of this.mobs) this.enemy(e, player);
@@ -392,6 +411,7 @@ export class Loop {
     });
     this.mobs = this.mobs.filter((e) => e.hp > 0);
     const m: Moments = {
+      rift: this.rift ? { ...this.rift } : null,
       units,
       enemies: this.mobs.map((e) => ({ ...e })),
       shots: this.shots.map((b) => ({ ...b, seen: [] })),

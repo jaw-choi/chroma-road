@@ -1,4 +1,4 @@
-import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
+import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
@@ -11,23 +11,28 @@ export class Character {
   private current: THREE.AnimationAction | null = null;
   private lockLeft = 0; // playFor로 튼 한 번짜리 동작이 끝날 때까지 남은 시간
 
-  private constructor(readonly root: THREE.Object3D, private clips: THREE.AnimationClip[]) {
+  private constructor(
+    readonly root: THREE.Object3D,
+    private clips: THREE.AnimationClip[],
+  ) {
     this.mixer = new THREE.AnimationMixer(root);
     for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
   }
 
-  copy() { return new Character(clone(this.root), this.clips); }
+  copy() {
+    return new Character(clone(this.root), this.clips);
+  }
 
   /** Set a recorded local clip time, including decreasing time during rewind. */
   sample(name: string, seconds: number) {
-    const next=this.actions.get(name)!
-    if(next!==this.current){
-      this.current?.stop()
-      next.reset().play()
-      this.current=next
+    const next = this.actions.get(name)!;
+    if (next !== this.current) {
+      this.current?.stop();
+      next.reset().play();
+      this.current = next;
     }
-    next.time=seconds % next.getClip().duration
-    this.mixer.update(0)
+    next.time = seconds % next.getClip().duration;
+    this.mixer.update(0);
   }
 
   static async load(glbUrl: string, weapons: string[]): Promise<Character> {
@@ -36,7 +41,9 @@ export class Character {
       if (o.name.startsWith("weapon_")) o.visible = weapons.includes(o.name);
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const mats = Array.isArray(mesh.material)
+        ? mesh.material
+        : [mesh.material];
       for (const m of mats) {
         const tex = (m as THREE.MeshStandardMaterial).map;
         if (tex) {
@@ -71,14 +78,19 @@ export class Character {
     this.lockLeft = 0;
   }
 
-  private start(name: string, loop: THREE.AnimationActionLoopStyles, restart = false) {
+  private start(
+    name: string,
+    loop: THREE.AnimationActionLoopStyles,
+    restart = false,
+  ) {
     const next = this.actions.get(name);
     if (!next) throw new Error(`동작 없음: ${name}`);
     if (next === this.current && !restart) return;
     next.setLoop(loop, Infinity);
     next.clampWhenFinished = loop === THREE.LoopOnce;
     next.reset().play();
-    if (this.current && this.current !== next) next.crossFadeFrom(this.current, FADE_SEC, false);
+    if (this.current && this.current !== next)
+      next.crossFadeFrom(this.current, FADE_SEC, false);
     this.current = next;
   }
 
@@ -87,4 +99,3 @@ export class Character {
     this.mixer.update(dt);
   }
 }
-
