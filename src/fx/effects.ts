@@ -1,3 +1,6 @@
+﻿import slashWide from "@pack/VFX/swordsman_slash_wide.png?url";
+import blaze from "@pack/VFX/swordsman_holy_blaze.png?url";
+import ice from "@pack/VFX/witch_ice_burst.png?url";
 import * as THREE from "three";
 import sheets from "@pack/VFX/vfx_sheets.json";
 import fxEvents from "@pack/VFX/fx_events.json";
@@ -13,6 +16,7 @@ import witchMagicBurst from "@pack/VFX/witch_magic_burst.png?url";
 
 /** 이 게임에서 쓰는 팩 이펙트 시트(가로로 프레임이 이어진 PNG) */
 const SHEET_URL = {
+  swordsman_slash_wide: slashWide, swordsman_holy_blaze: blaze, witch_ice_burst: ice,
   hit_spark: hitSpark,
   dust_puff: dustPuff,
   jump_ring: jumpRing,
@@ -148,3 +152,4 @@ export class Effects {
     return this.live.length;
   }
 }
+

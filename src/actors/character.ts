@@ -1,3 +1,4 @@
+﻿import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
@@ -10,10 +11,12 @@ export class Character {
   private current: THREE.AnimationAction | null = null;
   private lockLeft = 0; // playFor로 튼 한 번짜리 동작이 끝날 때까지 남은 시간
 
-  private constructor(readonly root: THREE.Object3D, clips: THREE.AnimationClip[]) {
+  private constructor(readonly root: THREE.Object3D, private clips: THREE.AnimationClip[]) {
     this.mixer = new THREE.AnimationMixer(root);
     for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
   }
+
+  copy() { return new Character(clone(this.root), this.clips); }
 
   static async load(glbUrl: string, weapons: string[]): Promise<Character> {
     const gltf = await new GLTFLoader().loadAsync(glbUrl);
@@ -41,8 +44,9 @@ export class Character {
   }
 
   /** 한 번짜리 동작을 sec초 동안 틀고(그동안 play는 무시), 마지막 자세에서 멈춘다. */
-  playFor(name: string, sec: number) {
+  playFor(name: string, sec: number, speed = 1) {
     this.start(name, THREE.LoopOnce, true);
+    this.actions.get(name)!.setEffectiveTimeScale(speed);
     this.lockLeft = sec;
   }
 
@@ -71,3 +75,4 @@ export class Character {
     this.mixer.update(dt);
   }
 }
+

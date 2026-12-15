@@ -266,3 +266,17 @@ export const MOOD = {
   /** 콤보가 이 이상이면 쾌조: 화면이 밝아진다 */
   hotCombo: 8,
 };
+
+// 황혼의 수호자
+export const ARENA = {
+  heroes: [
+    { hp: 150, damage: 26, reach: 2.85, cooldown: .46, skill: 76 },
+    { hp: 110, damage: 22, reach: 8, cooldown: .58, skill: 64 }
+  ],
+  skillCD: 7, dashCD: 1.65, dashTime: .22, dashSpeed: 17, speed: 5.4,
+  perRegion: 5, heal: 22, maxEnemies: 6,
+  counts: [6,12,15,17,14, 16,18,19,21,17, 19,21,22,23,18],
+  interval: [1.7,2.5,2.4,2.3,2.4, 2.35,2.2,2.1,2,2.2, 2.15,2.05,2,1.95,2.1],
+  monsterHP: 46, hpGain: 6, damage: 9, bossHP: 430, bossGain: 320,
+  centers: [[9,6],[100,10],[176,9]]
+};
