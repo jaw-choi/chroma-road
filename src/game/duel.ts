@@ -9,6 +9,20 @@ export const FPS = 60,
   LENGTH = 36 * FPS,
   ROUNDS = 30;
 export const limits = [270, 225, 260];
+export const CD = { q: [20, 23, 46], parry: 54, dash: 99, skill: 360 };
+export const DOWN = FPS;
+const strikes = [
+  [
+    { clip: "sword_a", impact: 0.267 },
+    { clip: "sword_b", impact: 0.3 },
+    { clip: "sword_c", impact: 0.633 },
+  ],
+  [
+    { clip: "witch_cast_a", impact: 0.375 },
+    { clip: "witch_cast_b", impact: 0.667 },
+    { clip: "witch_holy_blaze", impact: 0.633 },
+  ],
+];
 export type Input = {
   move: number;
   jump: boolean;
@@ -29,6 +43,10 @@ export type Frame = {
   parry: boolean;
   flash: number;
   stun: number;
+  chain: number;
+  down: number;
+  wind: number;
+  ultimate: boolean;
 };
 export type Tape = {
   hero: number;
@@ -43,6 +61,7 @@ export type Shot = {
   owner: number;
   life: number;
   reflected: boolean;
+  finisher: boolean;
 };
 export type Event = { type: string; x: number; n: number; owner: number };
 export type Moments = {
@@ -57,6 +76,9 @@ export type Moments = {
   bonus: number;
   dodges: number;
   parryCD: number;
+  attackCD: number;
+  attackTotal: number;
+  queued: number;
   parries: number;
   combo: number;
 };
@@ -77,7 +99,13 @@ class Fighter {
   skill = 0;
   dash = 0;
   inv = 0;
-  swings = 0;
+  chain = 0;
+  chainUntil = 0;
+  buffered = 0;
+  bufferUntil = 0;
+  attackTotal = 0;
+  down = 0;
+  launchY = 0;
   pending = 0;
   lock = 0;
   speed = 1;
@@ -104,9 +132,50 @@ class Fighter {
       parry: false,
       flash: 0,
       stun: 0,
+      chain: 0,
+      down: 0,
+      wind: 0,
+      ultimate: false,
     };
   }
 }
+// Shared combat and telegraph bounds, measured against the opponent's chest.
+export type Zone = { left: number; right: number; low: number; high: number };
+export const CHEST = 0.92;
+export function zone(f: Frame, hero: number): Zone {
+  const reach =
+    hero === 2
+      ? 2.3
+      : f.ultimate
+        ? 4.05
+        : hero === 1
+          ? 14.625
+          : [0, 2.72, 2.97, 3.35][f.chain || 1];
+  const rear = f.ultimate ? reach : hero === 2 ? 0.4 : hero === 1 ? 0 : 0.48;
+  const left = f.x - (f.dir === 1 ? rear : reach),
+    right = f.x + (f.dir === 1 ? reach : rear);
+  const band = hero === 1 ? 0.86 : 1.23;
+  return {
+    left,
+    right,
+    low: f.ultimate || hero === 2 ? 0 : Math.max(0, f.y + CHEST - band),
+    high: f.ultimate
+      ? CHEST + 1.45
+      : hero === 2
+        ? CHEST + 1.12
+        : f.y + CHEST + band,
+  };
+}
+export function contains(zone: Zone, target: Frame) {
+  return (
+    target.x >= zone.left &&
+    target.x < zone.right &&
+    target.y + CHEST >= zone.low &&
+    target.y + CHEST < zone.high
+  );
+}
+export const shotWidth = 0.52,
+  shotHeight = 0.86;
 export class Duel {
   hero: number;
   round: number;
@@ -205,12 +274,17 @@ export class Duel {
       a = this.fighters[0],
       f = a.f,
       cmd = neutral();
-    if (a.stun > 0 || a.window > 0 || a.dash >= 87) return cmd;
+    if (a.down > 0 || a.stun > 0 || a.window > 0 || a.dash >= 87) return cmd;
     const lag = Math.max(5, 11 - this.region * 2);
     const seen =
       this.history.at(-lag)?.units[1] ??
       this.history[0]?.units[1] ??
       this.fighters[1].f;
+    if (seen.down > 10)
+      return {
+        ...cmd,
+        move: Math.abs(seen.x - f.x) > 3 ? Math.sign(seen.x - f.x) : 0,
+      };
     const dx = seen.x - f.x,
       d = Math.abs(dx),
       toward = Math.sign(dx) || f.dir;
@@ -227,7 +301,7 @@ export class Duel {
     );
     const nearAttack =
       d < 3.5 &&
-      /sword_[ab]$|holy_blaze|dark_punisher/.test(seen.pose) &&
+      /sword_[abc]$|holy_blaze|dark_punisher/.test(seen.pose) &&
       seen.phase < 0.42;
     // Recent repeated attacks are a cue to defend, with a cooldown on each decision.
     if ((incoming || nearAttack) && this.t > this.reacted && !a.pending) {
@@ -304,6 +378,10 @@ export class Duel {
       guard: false,
       dash: false,
       parry: false,
+      wind: 0,
+      down: 0,
+      chain: 0,
+      ultimate: false,
     };
     a.f = f;
     a.cd--;
@@ -324,6 +402,25 @@ export class Duel {
     f.x = clamp(f.x + a.vx);
     a.vx *= 0.82;
     if (Math.abs(a.vx) < 0.004) a.vx = 0;
+    if (a.down > 0) {
+      const elapsed = DOWN - a.down + 1;
+      a.down--;
+      f.down = a.down;
+      f.stun = 0;
+      const u = Math.min(1, elapsed / 34);
+      f.y = (1 - u) * a.launchY + 7.6 * u * (1 - u);
+      if (elapsed === 34) this.event("land", f.x, 0, owner);
+      if (a.down > 0) {
+        f.pose = hero === 2 ? "peru_death" : "death";
+        f.phase =
+          Math.min(1, elapsed / 32, a.down / 12) * (hero === 2 ? 1.34 : 1.57);
+        return f;
+      }
+      f.pose = hero === 2 ? "peru_idle" : "idle";
+      f.phase = 0;
+    }
+    if (a.chainUntil < this.t) a.chain = 0;
+    if (a.bufferUntil < this.t) a.buffered = 0;
     if (input.jump && !f.y && a.dash < 86 && !f.stun && a.window <= 0) {
       a.vy = 9;
       this.note(owner, "jump", input);
@@ -359,7 +456,8 @@ export class Duel {
     }
     if (input.parry && a.parryCD <= 0 && a.dash < 87) {
       a.window = 13;
-      a.parryCD = 54;
+      a.parryCD = CD.parry;
+      a.chain = a.buffered = 0;
       a.lock = 20;
       a.pending = 0;
       a.cd = Math.max(20, a.cd);
@@ -373,7 +471,8 @@ export class Duel {
       return f;
     }
     if (input.dash && a.dash <= 0) {
-      a.dash = 99;
+      a.dash = CD.dash;
+      a.chain = a.buffered = 0;
       a.inv = 19;
       a.pending = a.lock = 0;
       f.dir = input.move || face;
@@ -390,30 +489,38 @@ export class Duel {
     f.x = clamp(f.x + input.move * (a.pending ? 0.062 : 0.098));
     if (a.lock <= 0) f.dir = input.move || face;
     const special = input.skill && a.skill <= 0;
-    if (a.pending <= 0 && (special || (input.hit && a.cd <= 0))) {
+    // Reserve up to the remaining two hits, including taps made during hit stop.
+    if (input.hit && (a.chain < 3 || a.cd <= 8)) {
+      a.buffered = Math.min(Math.max(1, 3 - a.chain), a.buffered + 1);
+      a.bufferUntil = this.t + 48;
+    }
+    if (a.pending <= 0 && (special || (a.buffered > 0 && a.cd <= 0))) {
       f.dir = face;
       a.special = special;
-      const alt = ++a.swings % 2 === 0;
+      if (special) {
+        a.chain = a.buffered = 0;
+      } else {
+        a.buffered--;
+        a.chain = a.chain >= 3 ? 1 : a.chain + 1;
+        a.chainUntil = this.t + 48;
+        if (a.chain === 3) a.buffered = 0;
+      }
       this.note(owner, special ? "skill" : "attack", input);
-      f.pose = special
+      const strike = special
         ? hero
-          ? "witch_dark_punisher"
-          : "swordsman_holy_blaze"
-        : hero
-          ? "witch_cast_a"
-          : alt
-            ? "sword_b"
-            : "sword_a";
+          ? { clip: "witch_dark_punisher", impact: 0.7 }
+          : { clip: "swordsman_holy_blaze", impact: 0.633 }
+        : strikes[hero][a.chain - 1];
+      f.pose = strike.clip;
       f.phase = 0;
-      a.speed = (special ? 1.6 : 1.42) * (owner === 0 ? 0.79 : 1);
-      a.pending = Math.round(
-        ((special ? (hero ? 0.7 : 0.633) : hero ? 0.375 : alt ? 0.3 : 0.267) *
-          FPS) /
-          a.speed,
-      );
-      a.cd = a.lock = special ? 41 : hero ? 34 : 27;
-      if (special) a.skill = 360;
+      a.pending =
+        (special ? 25 : [0, 10, 13, 19][a.chain]) + (owner === 0 ? 4 : 0);
+      a.speed = (strike.impact * FPS) / a.pending;
+      a.attackTotal = a.cd = a.lock = special ? 41 : CD.q[a.chain - 1];
+      if (special) a.skill = CD.skill;
     }
+    f.chain = a.chain;
+    f.ultimate = a.special && a.pending > 0;
     if (a.lock > 0) f.phase += a.speed / FPS;
     else
       pose(
@@ -431,20 +538,30 @@ export class Duel {
     return f;
   }
   private push(a: Fighter, dir: number, force: number, stun: number) {
+    a.chain = a.buffered = 0;
     a.vx = dir * force;
     a.stun = stun;
     a.pending = 0;
     a.lock = 0;
     a.window = 0;
     a.f.stun = stun;
+    if (!a.f.hit) a.f.chain = 0;
+    a.f.wind = 0;
     a.f.phase = 0;
     a.f.pose =
       a.hero === 2 ? "peru_hit" : a.hero ? "witch_hit" : "swordsman_hit";
   }
-  private contact(owner: number, base: number, dir: number, shot?: Shot) {
+  private contact(
+    owner: number,
+    base: number,
+    dir: number,
+    shot?: Shot,
+    finisher = false,
+  ) {
     const source = this.fighters[owner],
       def = this.fighters[1 - owner],
       f = def.f;
+    if (f.down > 0) return false;
     if (f.parry) {
       def.bonus = 105;
       def.cd = 0;
@@ -453,6 +570,8 @@ export class Duel {
       def.parryCD = 32;
       if (!owner) this.parries++;
       this.event("parry", f.x, shot ? 1 : 0, 1 - owner);
+      if (!source.down)
+        this.push(source, Math.sign(source.f.x - f.x) || -dir, 0.32, 40);
       if (shot) {
         shot.owner = 1 - owner;
         shot.dir *= -1;
@@ -461,7 +580,7 @@ export class Duel {
         shot.x = f.x + shot.dir * 0.34;
         return true;
       }
-      this.push(source, -dir, 0.16, 34);
+
       return false;
     }
     if (f.guard) {
@@ -476,10 +595,20 @@ export class Duel {
     const boosted = source.bonus > 0;
     const n = Math.round(base * (owner ? 1 : this.power) * (boosted ? 1.8 : 1));
     source.bonus = 0;
-    const heavy = base >= 35 || boosted || !!shot?.reflected;
+    const launch = finisher || !!shot?.finisher;
+    const heavy = launch || base >= 35 || boosted || !!shot?.reflected;
     if (!heavy && def.pending > 0) def.vx = dir * (shot ? 0.085 : 0.135);
     else
       this.push(def, dir, heavy ? 0.31 : shot ? 0.085 : 0.135, heavy ? 13 : 6);
+    if (launch) {
+      def.launchY = f.y;
+      def.down = f.down = DOWN;
+      def.stun = f.stun = def.vy = def.inv = def.dash = 0;
+      def.vx = dir * 0.36;
+      f.pose = def.hero === 2 ? "peru_death" : "death";
+      f.phase = 0;
+      this.event("launch", f.x, 0, owner);
+    }
     def.flash = f.flash = heavy ? 9 : 6;
     if (owner) {
       this.enemyHP = Math.max(0, this.enemyHP - n);
@@ -498,11 +627,10 @@ export class Duel {
       target = this.fighters[1 - owner].f;
     if (!f.hit) return;
     const dx = (target.x - f.x) * f.dir,
-      dy = Math.abs(f.y - target.y);
+      inRange = contains(zone(f, hero), target);
     if (hero === 2) {
       this.event("swing", f.x + f.dir, 0, owner);
-      if (dx > -0.4 && dx < 2.3 && target.y < 1.12)
-        this.contact(owner, 24, f.dir);
+      if (inRange) this.contact(owner, 24, f.dir);
       else if (dx >= 2.3)
         this.shots.push({
           owner,
@@ -511,10 +639,11 @@ export class Duel {
           dir: f.dir,
           life: 115,
           reflected: false,
+          finisher: false,
         });
     } else if (f.hit === 2) {
       this.event(hero ? "ice" : "blaze", f.x, 0, owner);
-      if (Math.abs(dx) < 4.05 && target.y < 1.45)
+      if (inRange)
         this.contact(owner, hero ? 37 : 43, Math.sign(target.x - f.x) || f.dir);
     } else if (hero === 1) {
       this.shots.push({
@@ -524,11 +653,19 @@ export class Duel {
         dir: f.dir,
         life: 75,
         reflected: false,
+        finisher: f.chain === 3,
       });
       this.event("bolt", f.x, 0, owner);
     } else {
       this.event("slash", f.x + 1.18 * f.dir, f.dir, owner);
-      if (dx >= -0.48 && dx < 2.72 && dy < 1.23) this.contact(owner, 19, f.dir);
+      if (inRange)
+        this.contact(
+          owner,
+          [0, 17, 20, 31][f.chain],
+          f.dir,
+          undefined,
+          f.chain === 3,
+        );
     }
   }
   step(input: Input) {
@@ -538,6 +675,8 @@ export class Duel {
     const ai = this.past ? this.decide() : neutral();
     const past = this.move(0, ai),
       now = this.move(1, input);
+    past.wind = this.fighters[0].pending;
+    now.wind = this.fighters[1].pending;
     if (now.hit) this.observed.push(this.t);
     this.frames.push(now);
     this.attack(0);
@@ -545,8 +684,16 @@ export class Duel {
     this.shots = this.shots.filter((b) => {
       b.x += b.dir * (b.owner === 0 && !this.past ? 0.115 : 0.195);
       const foe = b.owner ? past : now;
-      if (Math.abs(foe.x - b.x) < 0.52 && Math.abs(foe.y + 0.92 - b.y) < 0.86)
-        return this.contact(b.owner, b.reflected ? 23 : 15, b.dir, b);
+      if (
+        Math.abs(foe.x - b.x) < shotWidth &&
+        Math.abs(foe.y + CHEST - b.y) < shotHeight
+      )
+        return this.contact(
+          b.owner,
+          b.finisher ? 27 : b.reflected ? 23 : 15,
+          b.dir,
+          b,
+        );
       return --b.life > 0 && Math.abs(b.x) < 8.6;
     });
     if (this.t - this.lastHit > 63) this.combo = 0;
@@ -563,6 +710,9 @@ export class Duel {
       bonus: me.bonus,
       dodges: this.dodges,
       parryCD: me.parryCD,
+      attackCD: me.cd,
+      attackTotal: me.attackTotal,
+      queued: me.buffered,
       parries: this.parries,
       combo: this.combo,
     };

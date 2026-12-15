@@ -96,3 +96,49 @@ console.log(
 console.log(
   "PASS adaptive paths, varied decisions, replay snapshots, melee stun, projectile return, early parry and knockback",
 );
+// Three separate taps, each with its own clip, launch on contact only.
+for (const hero of [0, 1]) {
+  const d = new Duel(hero, 0);
+  d.fighters[1].f.x = 2.9;
+  const hits = [];
+  for (let t = 0; t < 90; t++) {
+    const m = d.step({ ...idle, hit: [0, 6, 11].includes(t) });
+    if (m.units[1].hit) hits.push(m.units[1].pose);
+    if (m.units[0].down) break;
+  }
+  assert.deepEqual(
+    hits,
+    hero
+      ? ["witch_cast_a", "witch_cast_b", "witch_holy_blaze"]
+      : ["sword_a", "sword_b", "sword_c"],
+  );
+  assert.equal(d.fighters[0].f.down, 60);
+  const hp = d.enemyHP;
+  for (let t = 1; t <= 60; t++) {
+    const f = d.fighters[0].f;
+    d.shots.push({
+      owner: 1,
+      x: f.x - 0.195,
+      y: f.y + 1,
+      dir: 1,
+      life: 2,
+      reflected: false,
+      finisher: false,
+    });
+    const m = d.step(idle);
+    assert.equal(m.units[0].down, 60 - t);
+    if (t === 17) assert.ok(m.units[0].y > 1.7);
+    if (t === 35) assert.equal(m.units[0].y, 0);
+    if (t < 60) assert.equal(m.enemyHP, hp);
+  }
+  assert.ok(d.enemyHP < hp);
+}
+const whiff = new Duel(0, 0);
+for (let i = 0; i < 80; i++)
+  whiff.step({ ...idle, hit: [0, 5, 12].includes(i) });
+assert.equal(whiff.enemyHP, whiff.maxEnemy);
+assert.equal(whiff.fighters[0].f.down, 0);
+assert.ok(guard.history.some((m) => m.units[0].stun >= 39));
+console.log(
+  "PASS three independent taps, both hero finishers, airborne, invulnerability, wake-up on tick 60 and parry recoil",
+);
