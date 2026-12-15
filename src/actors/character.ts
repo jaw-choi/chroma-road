@@ -1,4 +1,4 @@
-﻿import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
+import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
@@ -17,6 +17,18 @@ export class Character {
   }
 
   copy() { return new Character(clone(this.root), this.clips); }
+
+  /** Set a recorded local clip time, including decreasing time during rewind. */
+  sample(name: string, seconds: number) {
+    const next=this.actions.get(name)!
+    if(next!==this.current){
+      this.current?.stop()
+      next.reset().play()
+      this.current=next
+    }
+    next.time=seconds % next.getClip().duration
+    this.mixer.update(0)
+  }
 
   static async load(glbUrl: string, weapons: string[]): Promise<Character> {
     const gltf = await new GLTFLoader().loadAsync(glbUrl);
