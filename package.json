@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "check": "npm run build && node tools/echo-test.mjs && node tools/check-echo.mjs",
+    "check": "npm run build && node tools/duel-test.mjs && node tools/check-duel.mjs",
     "sim": "esbuild tools/sim/balance.ts --bundle --platform=node --format=esm --outfile=dist/sim.mjs --log-level=warning \"--alias:@pack=./[리소스팩] 넷마블네오-2026 인턴십 AI 활용 테스트 전형/넷마블네오-2026 인턴십 AI 활용 테스트 전형 리소스팩\" && node dist/sim.mjs --",
     "sync": "esbuild tools/sim/sync.ts --bundle --platform=node --format=esm --outfile=dist/sync.mjs --log-level=warning && node dist/sync.mjs",
     "play": "esbuild tools/sim/playthrough.ts --bundle --platform=node --format=esm --outfile=dist/play.mjs --log-level=warning \"--alias:@pack=./[리소스팩] 넷마블네오-2026 인턴십 AI 활용 테스트 전형/넷마블네오-2026 인턴십 AI 활용 테스트 전형 리소스팩\" && node dist/play.mjs",

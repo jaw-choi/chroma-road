@@ -711,3 +711,105 @@ kbd {
 #game.replay #sky {
   filter: brightness(0.4);
 }
+
+#overlay.home {
+  background:
+    radial-gradient(ellipse at 93% 49%, #73263c 0%, transparent 33%),
+    radial-gradient(ellipse at 57% 42%, #195459, transparent 39%),
+    linear-gradient(115deg, #060d1b, #111c32 70%, #100919);
+}
+.art .portraits img:first-child {
+  transform: translate(10cqw, 0) scaleX(-1);
+  opacity: 0.83;
+  filter: grayscale(1) sepia(1) saturate(490%) hue-rotate(305deg)
+    drop-shadow(0 0 1cqw #ff455855);
+}
+.art .portraits img:nth-child(2) {
+  transform: translate(-7cqw, 0);
+  opacity: 1;
+  filter: drop-shadow(0 0.45cqw 0.5cqw #032e34);
+}
+.art .dial {
+  opacity: 0.46;
+  color: #ddf7f4;
+}
+.duelBar {
+  position: absolute;
+  left: 2cqw;
+  top: 1.8cqw;
+  width: 34cqw;
+  padding: 1cqw 1.15cqw 1.2cqw;
+  background: linear-gradient(100deg, #051528f5, #071a2cde);
+  font-size: 1.15cqw;
+  color: #7bf8dc;
+  border-radius: 0.6cqw;
+  border-top: 0.23cqw solid currentColor;
+  box-shadow: 0 0.4cqw 1.5cqw #07142455;
+}
+.duelBar span {
+  float: right;
+  color: #fff;
+  font:
+    bold 1.2cqw Consolas,
+    monospace;
+}
+.duelBar.past {
+  color: #ff848a;
+}
+.duelBar.right {
+  left: auto;
+  right: 2cqw;
+}
+.duelBar.right .bar {
+  transform: scaleX(-1);
+}
+.duelBar.past .bar div {
+  background: linear-gradient(90deg, #cf2447, #ff7975);
+}
+#game.fight #controls,
+#game.replay #controls {
+  top: 7.9cqw;
+}
+.wave {
+  top: 1.8cqw;
+  min-width: 24cqw;
+}
+.rival,
+.you {
+  position: absolute;
+  white-space: nowrap;
+  font: bold 1.08cqw Arial;
+  transform: translate(-50%, -100%);
+  padding: 0.23cqw 0.66cqw;
+  border-radius: 0.3cqw;
+  border: 1px solid currentColor;
+  background: #0b1725e8;
+}
+.rival {
+  color: #ff9994;
+}
+.rival.warn {
+  color: white !important;
+  background: #c1223d;
+}
+#track {
+  bottom: 4.6cqw;
+  overflow: hidden;
+}
+.tracksHead span:first-child {
+  color: #65fff0;
+}
+.tracksHead strong {
+  color: #ff7179;
+}
+#collection {
+  padding: 0.7cqw;
+  background: #132c44;
+  color: white;
+  font: inherit;
+  border: 1px solid #6beede;
+  margin-top: 1cqw;
+}
+#again {
+  margin-top: 1cqw;
+}

@@ -1,16 +1,13 @@
 ﻿import {
-  Loop,
-  colors,
+  Duel,
   FPS,
   LENGTH,
-  gates,
-  gateAt,
-  target,
+  ROUNDS,
   limits,
   type Moments,
   type Tape,
   type Input,
-} from "./game/echo";
+} from "./game/duel";
 import "./echo.css";
 import * as T from "three";
 import { Character } from "./actors/character";
@@ -28,39 +25,15 @@ import u1 from "@pack/Characters/nino_witch/nino_witch.glb?url";
 import m1 from "@pack/Characters/nino_witch/nino_witch_anims.json";
 import u2 from "@pack/Characters/imagen_peru/imagen_peru.glb?url";
 import m2 from "@pack/Characters/imagen_peru/imagen_peru_anims.json";
-import u3 from "@pack/Characters/imagen_cactaceae/imagen_cactaceae.glb?url";
-import m3 from "@pack/Characters/imagen_cactaceae/imagen_cactaceae_anims.json";
-import u4 from "@pack/Characters/imagen_piyo/imagen_piyo.glb?url";
-import m4 from "@pack/Characters/imagen_piyo/imagen_piyo_anims.json";
-import u5 from "@pack/Characters/imagen_kona/imagen_kona.glb?url";
-import m5 from "@pack/Characters/imagen_kona/imagen_kona_anims.json";
-import u6 from "@pack/Characters/imagen_cawcaw/imagen_cawcaw.glb?url";
-import m6 from "@pack/Characters/imagen_cawcaw/imagen_cawcaw_anims.json";
-import u7 from "@pack/Characters/imagen_reindeer/imagen_reindeer.glb?url";
-import m7 from "@pack/Characters/imagen_reindeer/imagen_reindeer_anims.json";
-import u8 from "@pack/Characters/imagen_relixx/imagen_relixx.glb?url";
-import m8 from "@pack/Characters/imagen_relixx/imagen_relixx_anims.json";
-import u9 from "@pack/Characters/imagen_greendeer/imagen_greendeer.glb?url";
-import m9 from "@pack/Characters/imagen_greendeer/imagen_greendeer_anims.json";
+
 const $ = (id: string) => document.getElementById(id)!;
 const overlay = $("overlay"),
   hud = $("hud"),
   labels = $("labels"),
   controls = $("controls");
-const meta = [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9];
-const urls = [u0, u1, u2, u3, u4, u5, u6, u7, u8, u9];
-const names = [
-  "검사",
-  "마녀",
-  "도도냥",
-  "선인장늑대",
-  "피요",
-  "코나",
-  "카우카우",
-  "순록현자",
-  "천사씨",
-  "신록",
-];
+const meta = [m0, m1, m2];
+const urls = [u0, u1, u2];
+const names = ["검사", "마녀", "도도냥"];
 const regions = ["에버모어 성길", "시머링 샌즈", "마녀의 숲"];
 
 const scene = new T.Scene(),
@@ -153,20 +126,16 @@ type Mode =
   | "result"
   | "replay"
   | "victory";
+
 let mode: Mode = "loading",
   hero = 0,
-  tapes: Tape[] = [],
-  loop: Loop,
+  loop: Duel,
   frame = 0,
-  acc = 0,
-  totalKills = 0,
-  totalSync = 0;
-let totals: { kills: number; sync: number }[] = [];
-let replayReturn: Mode = "result",
-  speed = 1,
+  acc = 0;
+let speed = 1,
   paused = false,
-  archive: Loop[] = [],
-  lastBattle: Loop;
+  archive: Duel[] = [],
+  lastBattle: Duel;
 const keys = new Set<string>(),
   portraits = [knight, witch];
 function buttons() {
@@ -199,19 +168,16 @@ function title() {
   clear();
   hud.innerHTML = "";
   arena(2);
-  tapes = [];
   archive = [];
-  totalKills = totalSync = 0;
-  totals = [];
   panel(
     "home",
-    `<div class="stars"></div><div class="banner">✧　 CHRONICLES　 /　 01</div><div class="art">${dial()}<div class="portraits"></div></div>
- <div class="intro"><div class="overline">시간의 군단　 /　 액션 로그라이트</div>
- <h1>ECHO<br><em>LEGION</em></h1>
- <p>20초 전의 내가 동료가 된다.<br>과거의 나와 인장을 깨우고, 열 번째 루프에서 보스를 쓰러뜨리세요.</p>
- <div class="roles">${portraits.map((src, i) => `<button class="role"><img src="${src}"><span><b>${names[i]}</b>${i ? "관통 마법 · 빙결" : "연속 베기 · 화염"}</span><kbd>${i + 1}</kbd></button>`).join("")}</div>
- <button class="launch" id="start">루프 시작　 <small>ENTER</small> <strong>→</strong></button></div>
- <div class="footer">3개 지역　 /　 지역당 10루프　 /　 1루프 20초</div>`,
+    `<div class="stars"></div><div class="banner">✧　 MIRROR ARENA　 /　 01</div><div class="art">${dial()}<div class="portraits"></div></div>
+ <div class="intro"><div class="overline">과거의 나와 벌이는 1 대 1 결투</div>
+ <h1>ECHO<br><em>DUEL</em></h1>
+ <p>오늘의 승자가 다음 상대가 됩니다.<br>몬스터를 쓰러뜨리고, 그 자리에서 방금 전의 나를 넘어서세요.</p>
+ <div class="roles">${portraits.map((src, i) => `<button class="role"><img src="${src}"><span><b>${names[i]}</b>${i ? "원거리 · 빙결" : "연속 베기 · 화염"}</span><kbd>${i + 1}</kbd></button>`).join("")}</div>
+ <button class="launch" id="start">첫 결투 시작　 <small>ENTER</small> <strong>→</strong></button></div>
+ <div class="footer">3개 지역　 /　 30연승 도전　 /　 결투당 최대 20초</div>`,
   );
   document
     .querySelectorAll<HTMLElement>(".role")
@@ -224,7 +190,7 @@ function select(i: number) {
   document
     .querySelectorAll(".role")
     .forEach((el, n) => el.classList.toggle("chosen", n === i));
-  document.querySelector(".portraits")!.innerHTML = [0, 1, 2]
+  document.querySelector(".portraits")!.innerHTML = [0, 1]
     .map(() => `<img src="${portraits[i]}">`)
     .join("");
 }
@@ -242,13 +208,13 @@ function pause() {
   panel(
     "pause",
     `<div class="caption">TIME SUSPENDED</div><h2>시간 정지</h2>
- <p>빛나는 원 안에 들어가 인장을 켜세요. 분신도 인장을 켤 수 있습니다.<br>양쪽을 차례로 밟아도 됩니다. 한 쌍을 완성하면 체력이 15 회복됩니다.<br>과거의 나와 0.23초 안에 같은 적을 때리면 시간 공명이 발동합니다.<br>3루프부터 붉은 균열이 폭발합니다. 원 안에서 점프하면 적 전체에 반격합니다.</p>
+ <p>20초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>과거의 나는 당시 이동과 타격을 그대로 반복합니다. 붉은 선은 공격 시점입니다.<br>공격을 K로 흘리면 1.8초 동안 다음 한 타의 피해가 80% 증가합니다.</p>
  <p>A D 이동　·　Space 점프　·　J 연속 공격　·　K 회피　·　L 필살기</p>
- <div class="row"><button id="quit">처음으로</button><button id="retry">이번 루프 다시</button><button class="gold" id="continue">계속하기　Esc</button></div>`,
+ <div class="row"><button id="quit">처음으로</button><button id="retry">재도전</button><button class="gold" id="continue">계속하기　Esc</button></div>`,
   );
   $("continue").onclick = pause;
   $("quit").onclick = title;
-  $("retry").onclick = () => begin(region);
+  $("retry").onclick = () => begin(loop.round);
 }
 const group = new T.Group();
 scene.add(group);
@@ -258,10 +224,9 @@ type Actor = {
   shadow: T.Mesh;
   disposed: T.Material[];
 };
+
 let actors: Actor[] = [],
-  foes = new Map<number, Actor>(),
-  projectiles: T.Mesh[] = [],
-  rings: T.Mesh<T.RingGeometry, T.MeshBasicMaterial>[] = [];
+  projectiles: T.Mesh[] = [];
 const circle = new T.CircleGeometry(1, 32),
   shade = new T.MeshBasicMaterial({
     color: 0x081127,
@@ -270,10 +235,7 @@ const circle = new T.CircleGeometry(1, 32),
     depthWrite: false,
   });
 const ball = new T.SphereGeometry(0.17, 10, 8),
-  orb = [0xff4942, 0xaff8ff, 0xe3aaff].map(
-    (color) => new T.MeshBasicMaterial({ color }),
-  );
-const ringGeometry = new T.RingGeometry(1.03, 1.15, 64);
+  orb = [0xff493e, 0x84ffff].map((color) => new T.MeshBasicMaterial({ color }));
 function actor(id: number, tint: string | null, cls: string, txt: string) {
   const c = models[id].copy(),
     disposed: T.Material[] = [];
@@ -284,10 +246,10 @@ function actor(id: number, tint: string | null, cls: string, txt: string) {
       const colorize = (mat: T.Material) => {
         const m = mat.clone() as T.MeshStandardMaterial;
         m.color.set(tint);
-        m.emissive?.set(tint).multiplyScalar(loop.bossRound ? 0.09 : 0.35);
-        m.transparent = !loop.bossRound;
-        m.opacity = loop.bossRound ? 1 : 0.51;
-        m.depthWrite = loop.bossRound;
+        m.emissive?.set(tint).multiplyScalar(0.19);
+        m.transparent = false;
+        m.opacity = 1;
+        m.depthWrite = true;
         disposed.push(m);
         return m;
       };
@@ -313,68 +275,28 @@ function release(a: Actor) {
 function clear() {
   actors.forEach(release);
   actors = [];
-  foes.forEach(release);
-  foes.clear();
-  rings.forEach((r) => r.material.dispose());
-  rings = [];
+
   projectiles = [];
   group.clear();
   labels.innerHTML = "";
   fx.update(10);
 }
-const rupture = new T.Group();
-const hazard = new T.Mesh(
-  circle,
-  new T.MeshBasicMaterial({
-    color: 0xff3020,
-    transparent: true,
-    opacity: 0.55,
-    depthWrite: false,
-  }),
-);
-const rim = new T.Mesh(
-  ringGeometry,
-  new T.MeshBasicMaterial({
-    color: 0xff7334,
-    transparent: true,
-    depthWrite: false,
-  }),
-);
-hazard.rotation.x = rim.rotation.x = -Math.PI / 2;
-rim.scale.setScalar(1.46);
-rupture.add(hazard, rim);
 function setScene() {
   clear();
   arena(loop.region);
-  group.add(rupture);
-  rupture.visible = false;
   actors = [
-    ...loop.tapes.map((t, i) =>
-      actor(t.hero, colors[i], "ghost", String(i + 1).padStart(2, "0")),
+    actor(
+      loop.enemyHero,
+      loop.past ? "#ff6864" : null,
+      "rival",
+      loop.past ? "과거의 나" : "도도냥",
     ),
-    actor(loop.hero, null, "you", "YOU ▾"),
+    actor(loop.hero, null, "you", "나 ▼"),
   ];
-  rings = gates.map((x, i) => {
-    const ring = new T.Mesh(
-      ringGeometry,
-      new T.MeshBasicMaterial({
-        color: 0xffc055,
-        transparent: true,
-        depthWrite: false,
-        side: T.DoubleSide,
-      }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.copy(pos(x, 0.05, 0));
-    group.add(ring);
-    const marker = label("seal");
-    marker.id = "seal" + i;
-    place(marker, pos(x, 0.15, 1.25));
-    return ring;
-  });
+  if (!loop.past) actors[0].c.root.scale.setScalar(1.6 / meta[2].height_m);
 }
-function begin(r: number) {
-  loop = new Loop(hero, r, tapes);
+function begin(round: number) {
+  loop = new Duel(hero, round, archive.at(-1)?.record());
   frame = 0;
   panel("fight");
   setScene();
@@ -382,26 +304,31 @@ function begin(r: number) {
   sound(330, 0.38, 720);
 }
 function buildHUD() {
-  hud.innerHTML = `<div class="plate">${names[loop.hero]}　<span id="health"></span><div class="bar"><div id="hp"></div></div><div id="resonance"></div></div>
- <div class="wave"><em>${regions[loop.region]}　 /　 LOOP ${String(loop.round + 1).padStart(2, "0")} · 10</em><span id="timer"></span> <span id="objective"></span></div>
+  const right = loop.start > 0;
+  hud.innerHTML = `<div class="duelBar live ${right ? "right" : ""}"><strong>나　/　${names[loop.hero]}</strong><span id="health"></span><div class="bar"><div id="hp"></div></div></div>
+ <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><div id="enemyHP"></div></div></div>
+ <div class="wave"><em>${regions[loop.region]}　 ·　 ${loop.round + 1} / ${ROUNDS}</em><span id="timer"></span></div>
  <div class="tip" id="tip"></div><div id="flash"></div>
  <div class="skills"><span><kbd>A D</kbd> 이동</span><span><kbd>Space</kbd> 점프</span><span><kbd>J</kbd> 연속 공격</span><span><kbd>K</kbd> <strong id="dash"></strong></span><span><kbd>L</kbd> <strong id="skill"></strong></span></div>
- <div id="track"><div class="tracksHead"><span>◆　행동 기록　 /　 ${loop.round} ECHO</span><span>│ 공격　 ◆ 필살기　 ━ 회피</span></div>
- <canvas id="lanes" width="1600" height="${Math.max(38, 18 * (loop.round + 1))}"></canvas><div id="needle"></div></div>`;
+ <div id="track"><div class="tracksHead"><span>${loop.past ? "<strong>● 과거의 나</strong>　 /　 " : ""}● 내 기록</span><span>│ 공격　 ◆ 필살기　 ━ 회피</span></div>
+ <canvas id="lanes" width="1600" height="${loop.past ? 52 : 28}"></canvas><div id="needle"></div></div>`;
   drawTimeline();
 }
 let painted = 0;
 function drawTimeline() {
   const canvas = $("lanes") as HTMLCanvasElement,
     ctx = canvas.getContext("2d")!;
-  const h = canvas.height / (loop.round + 1);
-  painted = 0;
-  [...loop.tapes, { frames: loop.frames }].forEach(({ frames }, i) => {
-    ctx.fillStyle = "#ffffff20";
-    ctx.fillRect(0, h * i + h * 0.45, 1600, 2);
-    ctx.fillStyle = colors[i] && i < loop.round ? colors[i] : "#ffe08a";
-    for (let t = 0; t < frames.length; t++) mark(ctx, t, frames[t], h, i);
-  });
+  const h = 26;
+  ctx.fillStyle = "#ffffff20";
+  ctx.fillRect(0, canvas.height - 13, 1600, 2);
+  if (loop.past) {
+    ctx.fillRect(0, 13, 1600, 2);
+    ctx.fillStyle = "#ff6c73";
+    for (let t = 0; t < LENGTH; t++) mark(ctx, t, loop.at(t), h, 0);
+  }
+  ctx.fillStyle = "#65fff0";
+  for (let t = 0; t < loop.frames.length; t++)
+    mark(ctx, t, loop.frames[t], h, loop.past ? 1 : 0);
   painted = loop.frames.length;
 }
 function mark(
@@ -417,22 +344,18 @@ function mark(
     ctx.fillRect(x, top, 9, h);
     ctx.fillStyle = "white";
     ctx.fillRect(x + 3, top + 1, 3, h - 2);
-    ctx.fillStyle = i < loop.round ? colors[i] : "#ffe08a";
+    ctx.fillStyle = i === 0 && loop.past ? "#ff6c73" : "#65fff0";
   } else if (f.hit) ctx.fillRect(x, top + 1, 3, h - 2);
   else if (f.dash) ctx.fillRect(x, top + h * 0.4, 2, 5);
   else if (t % 3 === 0) ctx.fillRect(x, top + h * (0.48 - f.x * 0.047), 3, 2);
 }
+
 function display(m: Moments, t: number) {
-  const max = limits[loop.hero],
-    w = gateAt(t),
-    sealed = m.mask === 3;
-  $("health").textContent = m.hp + " / " + max;
-  $("hp").style.width = (m.hp / max) * 100 + "%";
-  $("resonance").textContent =
-    `시간 공명 ${m.stats.sync}　·　처치 ${m.stats.kills}`;
+  $("health").textContent = m.hp + " / " + limits[loop.hero];
+  $("hp").style.width = (m.hp / limits[loop.hero]) * 100 + "%";
+  $("enemyHealth").textContent = m.enemyHP + " / " + loop.maxEnemy;
+  $("enemyHP").style.width = (m.enemyHP / loop.maxEnemy) * 100 + "%";
   $("timer").textContent = ((LENGTH - t - 1) / FPS).toFixed(1) + "s";
-  $("objective").textContent =
-    `인장 ${m.stats.seals >= target(loop.round) ? "✓ " + m.stats.seals : m.stats.seals + "/" + target(loop.round)}${loop.bossRound ? (m.stats.boss ? "　보스 ✓" : "　보스 처치") : ""}`;
   $("dash").textContent =
     m.dash > 0 ? (m.dash / FPS).toFixed(1) + "초" : "회피";
   $("skill").textContent =
@@ -443,104 +366,48 @@ function display(m: Moments, t: number) {
         : "화염";
   const tip = $("tip");
   tip.textContent =
-    w >= 0
-      ? sealed
-        ? "인장 완성　+15 HP"
-        : `${loop.round ? "양쪽 원을 켜세요 · 분신도 가능" : "A / D로 빛나는 원을 밟으세요"}　${((270 - ((t - 120) % 360)) / 60).toFixed(1)}초`
-      : t < 120
-        ? loop.bossRound
-          ? "군단 실체화　·　인장 2쌍과 보스 처치"
-          : loop.round
-            ? "지난 행동을 분신이 재현합니다"
-            : "J를 누른 채 이동하세요. 20초 후 분신이 따라 합니다."
-        : t < 480
-          ? "K로 회피　·　L로 주변 공격"
-          : t < 840
-            ? "분신과 같은 적을 함께 공격하면 시간 공명"
-            : "다음 루프에 이 행동이 기록됩니다";
-  tip.hidden = mode !== "fight" || (w < 0 && loop.round > 0 && t >= 120);
+    m.bonus > 0
+      ? "반격 준비　·　다음 타격 ×1.8"
+      : !loop.past
+        ? t < 255
+          ? "A / D로 접근하고 J를 눌러 공격하세요"
+          : t < 530
+            ? "K로 공격을 피하고 L로 필살기를 사용하세요"
+            : "20초 안에 도도냥을 쓰러뜨리세요"
+        : t < 175
+          ? `${loop.start > 0 ? "오른쪽" : "왼쪽"}에서 시작　·　붉은 상대는 직전의 나입니다`
+          : t < 340
+            ? "붉은 공격 표시를 보고 K로 회피하세요"
+            : "";
+  tip.hidden = !tip.textContent || mode !== "fight";
   const canvas = $("lanes") as HTMLCanvasElement,
     ctx = canvas.getContext("2d")!;
-  tip.classList.toggle("alarm", !!m.rift);
-  if (m.rift && mode === "fight") {
-    tip.hidden = false;
-    tip.textContent =
-      "균열 폭발 " +
-      (m.rift.left / FPS).toFixed(1) +
-      "초　·　밖으로 이동하거나 " +
-      (m.rift.left <= 32 ? "지금 점프!" : "점프해 반격");
-  }
   for (; painted < loop.frames.length; painted++)
-    mark(
-      ctx,
-      painted,
-      loop.frames[painted],
-      canvas.height / (loop.round + 1),
-      loop.round,
-    );
+    mark(ctx, painted, loop.frames[painted], 26, loop.past ? 1 : 0);
   $("needle").style.left = (100 * t) / LENGTH + "%";
 }
 function paint(m: Moments, t: number) {
-  rupture.visible = !!m.rift;
-  if (m.rift) {
-    rupture.position.copy(pos(m.rift.x, 0.075, 0.45));
-    hazard.scale.setScalar(1.6 * (1 - m.rift.left / 72));
-    rim.material.opacity = 0.72 + Math.sin(t * 0.35) * 0.27;
-  }
   m.units.forEach((f, i) => {
     const a = actors[i],
-      live = i === loop.round,
-      z = live ? 0.45 : -0.3 - (i % 4) * 0.33;
+      z = i ? 0.26 : -0.14;
     a.c.root.position.copy(pos(f.x, f.y, z));
     a.c.root.rotation.y = (f.dir * Math.PI) / 2;
     a.c.sample(f.pose, f.phase);
     a.shadow.position.copy(pos(f.x, 0.026, z));
     a.shadow.scale.set(0.55, 0.38, 1);
-    place(a.tag, pos(f.x, f.y + 2.2, z));
-    a.tag.hidden =
-      !live && m.units.slice(i + 1).some((v) => Math.abs(v.x - f.x) < 0.72);
+    const overlap = Math.abs(m.units[0].x - m.units[1].x) < 1.25;
+    place(a.tag, pos(f.x, f.y + 2.22 + (!i && overlap ? 0.58 : 0), z));
+    if (!i) {
+      a.tag.textContent = m.wind
+        ? "!　" + (m.wind / FPS).toFixed(1) + "s"
+        : f.guard
+          ? "회피"
+          : loop.past
+            ? "과거의 나"
+            : "도도냥";
+      a.tag.classList.toggle("warn", !!m.wind);
+    } else a.tag.textContent = f.guard ? "회피" : m.bonus ? "반격 ▼" : "나 ▼";
   });
-  for (const [id, a] of foes)
-    if (!m.enemies.some((e) => e.uid === id)) {
-      release(a);
-      foes.delete(id);
-    }
-  for (const e of m.enemies) {
-    let a = foes.get(e.uid);
-    if (!a) {
-      a = actor(e.id, null, "mob", "<div></div><span></span>");
-      foes.set(e.uid, a);
-    }
-    const prefix = meta[e.id].id.slice(7) + "_",
-      height = e.boss ? 2.85 : 1.45;
-    a.c.root.scale.setScalar(height / meta[e.id].height_m);
-    a.c.root.rotation.y = (e.dir * Math.PI) / 2;
-    a.c.root.position.copy(pos(e.x));
-    a.shadow.position.copy(pos(e.x, 0.024));
-    a.shadow.scale.set(height * 0.34, height * 0.22, 1);
-    const attack = prefix + "attack",
-      hit =
-        meta[e.id].animations.find((a) => a.name === attack)?.hit_time_sec ??
-        0.3;
-    const striking = e.wind > 0 && e.wind <= hit * FPS;
-    a.c.sample(
-      striking ? attack : prefix + (e.run ? "run" : "idle"),
-      striking ? hit - e.wind / FPS : t / FPS,
-    );
-    a.tag.className = e.wind > 0 ? "mob warn" : "mob";
-    a.tag.style.width = e.boss ? "11cqw" : "4cqw";
-    (a.tag.firstElementChild as HTMLElement).style.width =
-      (100 * e.hp) / e.max + "%";
-    a.tag.lastElementChild!.textContent =
-      e.wind > 0
-        ? "! 공격"
-        : e.boss
-          ? "♛ " + names[e.id]
-          : e.stun > 0
-            ? "❄"
-            : "";
-    place(a.tag, pos(e.x, height + 0.29));
-  }
   for (let i = 0; i < Math.max(projectiles.length, m.shots.length); i++) {
     const b = m.shots[i];
     if (!projectiles[i]) {
@@ -551,21 +418,11 @@ function paint(m: Moments, t: number) {
     const mesh = projectiles[i];
     mesh.visible = !!b;
     if (b) {
-      mesh.position.copy(pos(b.x, 1, 0.53));
-      mesh.material = orb[b.owner < 0 ? 0 : b.owner === loop.round ? 1 : 2];
-      mesh.scale.setScalar(b.owner < 0 ? 1.4 : 0.82);
+      mesh.position.copy(pos(b.x, b.y, 0.53));
+      mesh.material = orb[b.owner];
+      mesh.scale.setScalar(b.owner ? 1 : 1.34);
     }
   }
-  rings.forEach((ring, i) => {
-    const el = $("seal" + i),
-      on = !!(m.mask & (1 << i));
-    ring.visible = gateAt(t) >= 0;
-    el.hidden = !ring.visible;
-    ring.material.color.set(on ? 0x4affda : 0xffcb43);
-    ring.material.opacity = on ? 0.76 : 0.85 + 0.15 * Math.sin(t / 5);
-    el.className = on ? "seal lit" : "seal";
-    el.textContent = on ? "✓" : "◆ " + (i ? "오른쪽" : "왼쪽");
-  });
   display(m, t);
 }
 function pulse(msg: string) {
@@ -582,19 +439,13 @@ function pulse(msg: string) {
 }
 function effects(m: Moments) {
   for (const { type, x, n, owner } of m.events) {
-    const mine = owner === loop.round;
+    const mine = owner === 1;
     switch (type) {
-      case "warn":
-        sound(240, 0.35, 460);
-        break;
-      case "rift":
-        fx.spawn("swordsman_holy_blaze", pos(x, 0.9, 0.5), 3.7, {
-          tint: 0xff5555,
-        });
-        sound(130, 0.36, 37, 0.09);
+      case "bolt":
+        sound(mine ? 740 : 390, 0.17, 220);
         break;
       case "counter":
-        pulse("✦　균열 반격");
+        pulse("✦　완벽 회피");
         fx.spawn("level_up", pos(x, 1.2), 3);
         sound(660, 0.35, 1320);
         break;
@@ -606,26 +457,26 @@ function effects(m: Moments) {
         sound(420, 0.2, 60);
         break;
       case "damage":
-        if (mine || loop.round < 3)
-          pop(x, 2.2, String(n), mine ? "#ffeb9d" : "#7bfaff");
+        pop(x, 2.2, String(n), mine ? "#ffeb9d" : "#7bfaff");
         if (mine) {
           sound(190, 0.09, 49, 0.05, "square");
           fx.spawn("hit_spark", pos(x, 1, 0.45), 1.3);
         }
         break;
       case "slash":
-        fx.spawn("swordsman_slash_wide", pos(x, 1, 0.42), mine ? 2.7 : 1.75, {
-          tint: mine ? 0xffffff : new T.Color(colors[owner]).getHex(),
+        fx.spawn("swordsman_slash_wide", pos(x, 1, 0.42), 2.65, {
+          tint: mine ? 0xffffff : 0xff5252,
         });
         if (mine) sound(320, 0.12, 60, 0.025, "sawtooth");
         break;
       case "blaze":
       case "ice":
-        for (let i = mine ? -2 : 0; i <= (mine ? 2 : 0); i++)
+        for (let i = -2; i <= 2; i++)
           fx.spawn(
             type === "ice" ? "witch_ice_burst" : "swordsman_holy_blaze",
             pos(x + i * 1.75, 1, 0.35),
-            mine ? 3.3 : 2,
+            3.3,
+            { tint: mine ? 0xffffff : 0xff5555 },
           );
         if (mine) sound(100, 0.55, 800, 0.09);
         break;
@@ -635,109 +486,68 @@ function effects(m: Moments) {
         $("game").classList.add("hurt");
         setTimeout(() => $("game").classList.remove("hurt"), 180);
         break;
-      case "sync":
-        fx.spawn("witch_magic_burst", pos(x, 1, 0.6), 2.6);
-        pulse("✦　시간 공명　× " + m.stats.sync);
-        sound(550, 0.32, 1100);
-        break;
-      case "death":
-        fx.spawn("death_poof", pos(x, 0.75), 1.7);
-        break;
-      case "spawn":
-      case "boss":
-        fx.spawn("sparkle", pos(x, 0.7), 1.8);
-        break;
-      case "gate":
-        fx.spawn("level_up", pos(x, 0.8), 2.1);
-        sound(650, 0.4, 970);
-        break;
-      case "seal":
-        pulse(n ? "분신 협력　+15 HP" : "인장 완성　+15 HP");
-        sound(880, 0.6, 1320);
-        break;
       case "swing":
         fx.spawn("dust_puff", pos(x, 0.4), 1.4, { tint: 0xff6252 });
     }
   }
 }
+
 function result() {
   const win = loop.won,
-    s = loop.stats,
-    final = win && loop.bossRound && loop.region === 2;
-  if (final) {
-    victory();
-    return;
-  }
-  const why =
-    loop.hp <= 0
-      ? "체력이 소진됐습니다"
-      : s.seals < target(loop.round)
-        ? "시간 인장이 부족합니다"
-        : "보스가 살아남았습니다";
+    final = win && loop.round === ROUNDS - 1;
+  const reason =
+    loop.hp === 0
+      ? loop.enemyHP === 0
+        ? "동시 처치"
+        : loop.past
+          ? "과거의 나에게 패배했습니다"
+          : "도도냥에게 패배했습니다"
+      : "시간 초과";
   panel(
-    "result",
-    `<div class="caption">${win ? "ECHO SAVED" : "LOOP FAILED"}</div><h2>${win ? (loop.bossRound ? "지역을 지켜냈습니다" : "분신 " + String(loop.round + 1).padStart(2, "0") + " 기록 완료") : why}</h2>
- <p>인장 ${s.seals}회 (목표 ${target(loop.round)}회)　·　분신 협력 ${s.assists}　·　시간 공명 ${s.sync}　·　처치 ${s.kills}</p>
+    final ? "victory" : "result",
+    `<div class="caption">${final ? "ALL DUELS CLEARED" : win ? "VICTORY" : "DEFEAT"}　 /　 ${String(loop.round + 1).padStart(2, "0")}</div>
+ <h2>${final ? "서른 번째 결투에서 승리했습니다" : win ? (loop.past ? "과거의 나를 넘어섰습니다" : "이제 자리를 바꿉니다") : reason}</h2>
+ <p>${(loop.t / FPS).toFixed(2)}초　·　내 체력 ${loop.hp}　·　상대 체력 ${loop.enemyHP}　·　완벽 회피 ${loop.dodges}회</p>
  <div class="recap"><canvas id="route" width="1080" height="125"></canvas></div>
- <p>${!win ? "이번 루프만 다시 도전합니다. 이전 분신은 그대로 남습니다." : loop.bossRound ? "다음 지역에서 새 군단을 만듭니다. 이전 보스전은 최종 기록에 남습니다." : loop.round === 8 ? "다음은 보스전입니다. 분신 9명과 인장 두 쌍을 켜고 보스를 처치하세요." : "분신은 같은 시각에 같은 길을 갑니다. 반대편 인장을 노려보세요."}</p>
- <div class="row"><button id="review">▷ 전투 다시 보기</button><button id="redo">이번 루프 재도전　R</button></div>
- ${win ? `<div class="next">${loop.bossRound ? regions[region + 1] : "루프 " + (loop.round + 2)}　·　다음 영웅 선택</div><div class="row"><button class="gold" id="sword">1　검사</button><button class="gold" id="mage">2　마녀</button></div>` : ""}
- <div class="row">${loop.round ? '<button id="undo">직전 분신 다시 기록</button>' : ""}<button id="back">처음으로</button></div>`,
+ <p>${final ? "모든 결투를 다시 볼 수 있습니다." : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 방금 이긴 ${names[loop.hero]}가 상대입니다.<br>${(loop.t / FPS).toFixed(1)}초 동안의 행동을 반복합니다. 상대 공격력 +${Math.round((loop.round + 1) * 1.8)}%` : loop.past ? "상대 기록은 그대로입니다. 붉은 공격 시점을 보고 K로 회피한 뒤 반격하세요." : "가까이 다가가 J를 누르고 L로 필살기를 사용하세요."}</p>
+ <div class="row"><button id="review">▷ 결투 다시 보기</button>${final ? "" : `<button id="redo">다시 도전　R</button>`}</div>
+ ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="next">${regions[Math.floor((loop.round + 1) / 10)]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="sword">1　검사</button><button class="gold" id="mage">2　마녀</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
+ <button id="back">처음으로</button>`,
   );
-  const canvas = $("route") as HTMLCanvasElement,
-    ctx = canvas.getContext("2d")!;
+  const ctx = ($("route") as HTMLCanvasElement).getContext("2d")!;
   ctx.fillStyle = "#98afc8";
   ctx.font = "20px Arial";
   ctx.fillText("L", 8, 29);
   ctx.fillText("R", 8, 112);
-  for (const [i, f] of loop.frames.entries()) {
-    ctx.fillStyle = f.hit ? "#ffdf76" : "#60f8ec";
-    ctx.fillRect(35 + (1030 * i) / LENGTH, 60 + f.x * 6, 3, f.hit ? 13 : 4);
-  }
-  $("review").onclick = () => review(loop);
-  $("redo").onclick = () => begin(region);
+  loop.history.forEach((m, t) =>
+    m.units.forEach((f, i) => {
+      ctx.fillStyle = i ? "#68f7e5" : "#ff6678";
+      ctx.fillRect(35 + (1030 * t) / loop.t, 60 + f.x * 6, 3, f.hit ? 14 : 4);
+    }),
+  );
+  if (final) ($("collection") as HTMLSelectElement).selectedIndex = ROUNDS - 1;
+  $("review").onclick = () =>
+    review(
+      final
+        ? (archive[($("collection") as HTMLSelectElement).selectedIndex] ??
+            loop)
+        : loop,
+    );
+  if (!final) $("redo").onclick = () => begin(loop.round);
   $("back").onclick = title;
-  if ($("undo"))
-    $("undo").onclick = () => {
-      const prev = tapes.at(-1)!;
-      hero = prev.hero;
-      tapes = tapes.slice(0, -1);
-      totalKills -= totals.at(-1)!.kills;
-      totalSync -= totals.pop()!.sync;
-      begin(region);
-    };
-  if (win) {
+  if (win && !final) {
     $("sword").onclick = () => next(0);
     $("mage").onclick = () => next(1);
   }
+  if (!win) $("again").onclick = () => begin(loop.round);
 }
 function next(i: number) {
-  if (!loop.won) return;
-  totals.push(loop.stats);
-  totalKills += loop.stats.kills;
-  totalSync += loop.stats.sync;
+  if (!loop.won || loop.round >= ROUNDS - 1) return;
+  archive.push(loop);
   hero = i;
-  if (loop.bossRound) {
-    archive.push(loop);
-    tapes = [];
-    begin(region + 1);
-  } else {
-    tapes = [...tapes, { hero: loop.hero, frames: loop.frames }];
-    begin(region);
-  }
+  begin(loop.round + 1);
 }
-function victory() {
-  panel(
-    "victory",
-    `<div class="caption">LEGION COMPLETE</div><h2>시간의 군단이 완성되었습니다</h2><p>30루프　·　${totalKills + loop.stats.kills} 처치　·　시간 공명 ${totalSync + loop.stats.sync}회</p><p>다시 볼 보스전을 선택하세요.</p><div class="row">${regions.map((r, i) => `<button class="watch">▷　${i + 1}. ${r}</button>`).join("")}</div><button class="gold" id="new">새 군단 시작</button>`,
-  );
-  document
-    .querySelectorAll<HTMLElement>(".watch")
-    .forEach((el, i) => (el.onclick = () => review(archive[i] ?? loop)));
-  $("new").onclick = title;
-}
-function review(battle: Loop) {
-  replayReturn = mode;
+function review(battle: Duel) {
   lastBattle = loop;
   loop = battle;
   frame = 0;
@@ -776,8 +586,7 @@ function endReview() {
   setScene();
   buildHUD();
   paint(loop.history.at(-1)!, loop.t - 1);
-  if (replayReturn === "victory") victory();
-  else result();
+  result();
 }
 const held = (...args: string[]) => args.some((k) => keys.has(k));
 function input(): Input {
@@ -809,8 +618,10 @@ window.addEventListener("keydown", (e) => {
     else if (e.code === "Space") $("play").click();
   } else if (e.code === "Escape") pause();
   else if (mode === "result") {
-    if (e.code === "KeyR") begin(region);
-    else if (i >= 0) next(i);
+    if (e.code === "KeyR" || (!loop.won && e.code === "Enter")) {
+      e.preventDefault();
+      begin(loop.round);
+    } else if (i >= 0) next(i);
   } else if (mode === "fight") keys.add(e.code);
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
@@ -825,7 +636,7 @@ function advance(dt: number, draw = true) {
       const m = loop.step(input());
       frame = loop.t - 1;
       if (draw) effects(m);
-      if (!loop.hp || loop.t === LENGTH) {
+      if (loop.done) {
         if (draw) paint(m, frame);
         if (loop.won) {
           panel("rewind");
@@ -837,7 +648,7 @@ function advance(dt: number, draw = true) {
       }
     }
   } else if (mode === "rewind") {
-    frame -= Math.floor(acc) * 14;
+    frame -= Math.floor(acc) * Math.max(1, Math.ceil(loop.t / 70));
     acc %= 1;
     if (frame <= 0) {
       frame = 0;
@@ -878,22 +689,6 @@ async function boot() {
   if (testing) {
     Object.assign(window, {
       testLoop: {
-        run() {
-          while (loop.t < LENGTH && loop.hp > 0) {
-            const i = loop.t,
-              w = Math.max(0, Math.floor((i - 120) / 360)),
-              dest = gates[(w + loop.round) % 2];
-            const x = loop.frames.at(-1)?.x ?? 0;
-            keys.clear();
-            if (Math.abs(x - dest) > 0.1) keys.add(dest < x ? "KeyA" : "KeyD");
-            keys.add("KeyJ");
-            if (i % 410 === 95) keys.add("KeyL");
-            if (loop.rift?.left === 23) keys.add("Space");
-            advance(1 / 60, false);
-          }
-          if (mode === "rewind") advance(2, false);
-          return { mode, round: loop.round, region, won: loop.won };
-        },
         step(n: number) {
           advance(n, false);
           if (loop?.history[frame]) paint(loop.history[frame], frame);
@@ -904,7 +699,10 @@ async function boot() {
             frame,
             region,
             round: loop?.round,
-            stats: loop?.stats,
+            enemyHP: loop?.enemyHP,
+            won: loop?.won,
+            start: loop?.start,
+            opponentStart: loop?.opponentStart,
             hp: loop?.hp,
             x: loop?.frames.at(-1)?.x,
             units: loop?.history[frame]?.units,
