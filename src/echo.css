@@ -1,4 +1,4 @@
-* {
+﻿* {
   box-sizing: border-box;
 }
 body {
@@ -918,4 +918,96 @@ kbd {
   .impact {
     display: none;
   }
+}
+#ranges {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#track {
+  bottom: 6.2cqw;
+}
+.skills {
+  bottom: 0.75cqw;
+  gap: 0.55cqw;
+  padding: 0.48cqw 0.65cqw;
+  font-size: 1cqw;
+  border-color: #64989f99;
+  background: #081829ed;
+}
+.skills .walk {
+  display: flex;
+  align-items: center;
+  gap: 0.35cqw;
+  padding: 0 1cqw 0 0.55cqw;
+  color: #eaf9ff;
+}
+.skills kbd {
+  border: 1px solid #7297a8;
+  font: bold 1.2cqw Arial;
+  border-radius: 0.32cqw;
+  background: #1e3349;
+  min-width: 2.15cqw;
+  padding: 0.35cqw;
+  color: white;
+  text-align: center;
+}
+.skills .action {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.56cqw;
+  background: #172f40;
+  padding: 0.42cqw 0.65cqw 0.58cqw;
+  border-radius: 0.35cqw;
+  overflow: hidden;
+  min-width: 11.7cqw;
+}
+.action span {
+  font-weight: 700;
+}
+.action strong {
+  font:
+    700 0.91cqw Consolas,
+    "Malgun Gothic";
+  color: #86f7e9;
+  margin-left: auto;
+}
+.action i {
+  display: block;
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: var(--fill, 100%);
+  height: 0.23cqw;
+  min-width: 0;
+  background: #69eddc;
+  border: 0;
+  padding: 0;
+}
+.action.cooling {
+  background: #172436;
+  color: #afbec9;
+}
+.action.cooling strong {
+  color: #ffdb98;
+}
+.action.cooling i {
+  background: #ffc765;
+}
+#attackSlot[data-chain="3"] {
+  box-shadow: inset 0 0 0 1px #ffdf73;
+  color: #ffdf73;
+}
+.rival.invulnerable,
+.you.invulnerable {
+  border-color: #fff;
+  color: white !important;
+  background: #434479ed;
+  font-size: 1cqw;
+}
+#game.replay #track {
+  bottom: 4.5cqw;
 }
