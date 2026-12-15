@@ -1,13 +1,21 @@
-﻿export const FPS = 60,
-  LENGTH = 20 * FPS,
+﻿import {
+  learn,
+  preference,
+  type Move,
+  type Sample,
+  type Style,
+} from "./imitation.ts";
+export const FPS = 60,
+  LENGTH = 36 * FPS,
   ROUNDS = 30;
-export const limits = [150, 120, 185];
+export const limits = [270, 225, 260];
 export type Input = {
   move: number;
   jump: boolean;
   dash: boolean;
   hit: boolean;
   skill: boolean;
+  parry?: boolean;
 };
 export type Frame = {
   x: number;
@@ -18,12 +26,15 @@ export type Frame = {
   hit: 0 | 1 | 2;
   dash: boolean;
   guard: boolean;
+  parry: boolean;
+  flash: number;
+  stun: number;
 };
 export type Tape = {
   hero: number;
-  frames: Frame[];
   start: number;
   opponentStart: number;
+  style: Style;
 };
 export type Shot = {
   x: number;
@@ -31,6 +42,7 @@ export type Shot = {
   dir: number;
   owner: number;
   life: number;
+  reflected: boolean;
 };
 export type Event = { type: string; x: number; n: number; owner: number };
 export type Moments = {
@@ -44,18 +56,57 @@ export type Moments = {
   wind: number;
   bonus: number;
   dodges: number;
+  parryCD: number;
+  parries: number;
+  combo: number;
 };
 const clamp = (x: number) => Math.max(-7.5, Math.min(7.5, x));
-const idle = (x: number): Frame => ({
-  x,
-  y: 0,
-  dir: -Math.sign(x),
-  pose: "idle",
-  phase: 0,
-  hit: 0,
+const neutral = (): Input => ({
+  move: 0,
+  hit: false,
+  skill: false,
   dash: false,
-  guard: false,
+  jump: false,
+  parry: false,
 });
+class Fighter {
+  hero: number;
+  f: Frame;
+  vy = 0;
+  cd = 0;
+  skill = 0;
+  dash = 0;
+  inv = 0;
+  swings = 0;
+  pending = 0;
+  lock = 0;
+  speed = 1;
+  special = false;
+  bonus = 0;
+  parryCD = 0;
+  window = 0;
+  vx = 0;
+  stun = 0;
+  flash = 0;
+  lastEvade = -100;
+  last?: Move;
+  constructor(hero: number, x: number) {
+    this.hero = hero;
+    this.f = {
+      x,
+      y: 0,
+      dir: -Math.sign(x),
+      pose: hero === 2 ? "peru_idle" : "idle",
+      phase: 0,
+      hit: 0,
+      dash: false,
+      guard: false,
+      parry: false,
+      flash: 0,
+      stun: 0,
+    };
+  }
+}
 export class Duel {
   hero: number;
   round: number;
@@ -72,41 +123,50 @@ export class Duel {
   history: Moments[] = [];
   shots: Shot[] = [];
   events: Event[] = [];
-  vy = 0;
-  cd = 0;
-  skill = 0;
-  dash = 0;
-  inv = 0;
-  swings = 0;
-  pending = 0;
-  lock = 0;
-  speed = 1;
-  special = false;
-  wind = 0;
-  wait = 12;
-  bonus = 0;
+  fighters: Fighter[];
+  samples: Sample[] = [];
+  parries = 0;
   dodges = 0;
-  lastEvade = -100;
-  constructor(hero: number, round: number, past?: Tape) {
-    if ((round === 0) !== !past || (past && !past.frames.length))
-      throw Error("Invalid duel history");
+  combo = 0;
+  lastHit = -100;
+  private seed: number;
+  private think = 0;
+  private direction = 0;
+  private nextAttack = 0;
+  private previous?: Style;
+  private observed: number[] = [];
+  private reacted = -1;
+  constructor(
+    hero: number,
+    round: number,
+    past?: Tape,
+    seed = 12345,
+    previous?: Style,
+  ) {
+    if ((round === 0) !== !past) throw Error("Invalid duel history");
     this.hero = hero;
     this.round = round;
     this.region = Math.floor(round / 10);
     this.past = past;
+    this.seed = seed >>> 0;
+    this.previous = previous ?? (past?.hero === hero ? past.style : undefined);
     this.start = past?.opponentStart ?? -4.8;
     this.opponentStart = past?.start ?? 4.8;
     this.enemyHero = past?.hero ?? 2;
     this.hp = limits[hero];
     this.maxEnemy = this.enemyHP = Math.round(
-      limits[this.enemyHero] * (1 + round * 0.012),
+      limits[this.enemyHero] * (1 + round * 0.007),
     );
+    this.fighters = [
+      new Fighter(this.enemyHero, this.opponentStart),
+      new Fighter(hero, this.start),
+    ];
   }
   get power() {
-    return 1 + this.round * 0.018;
+    return 1 + this.round * 0.011;
   }
   get done() {
-    return this.t === LENGTH || this.hp <= 0 || this.enemyHP <= 0;
+    return this.t >= LENGTH || this.hp <= 0 || this.enemyHP <= 0;
   }
   get won() {
     return this.hp > 0 && this.enemyHP <= 0;
@@ -115,220 +175,396 @@ export class Duel {
     if (!this.won) throw Error("Only wins become opponents");
     return {
       hero: this.hero,
-      frames: this.frames,
+      style: learn(this.samples, this.previous),
       start: this.start,
       opponentStart: this.opponentStart,
     };
   }
+  private random() {
+    this.seed = (Math.imul(1664525, this.seed) + 1013904223) >>> 0;
+    return this.seed / 4294967296;
+  }
   event(type: string, x: number, n = 0, owner = 1) {
     this.events.push({ type, x, n, owner });
   }
-  // Retrace to the recorded spawn between repeats. No new attacks during the return.
-  at(t: number): Frame {
-    const a = this.past!.frames,
-      i = t % (a.length + 36);
-    if (i < a.length) return a[i];
-    const last = a[a.length - 1];
-    return {
-      ...idle(this.opponentStart),
-      x: last.x + ((this.opponentStart - last.x) * (i - a.length + 1)) / 36,
-      pose: this.enemyHero ? "witch_run" : "run",
-      phase: (i - a.length) / FPS,
-      dir: Math.sign(this.opponentStart - last.x) || last.dir,
-    };
+  private note(owner: number, move: Move, input: Input) {
+    const a = this.fighters[owner],
+      dx = this.fighters[1 - owner].f.x - a.f.x;
+    a.last = move;
+    if (owner === 1)
+      this.samples.push({
+        move,
+        distance: Math.abs(dx),
+        tick: this.t,
+        travel: input.move * Math.sign(dx),
+      });
   }
-  monster() {
-    const f = {
-      ...(this.history.at(-1)?.units[0] ?? idle(this.opponentStart)),
-    };
-    const dx = (this.frames.at(-1)?.x ?? this.start) - f.x;
-    f.hit = 0;
-    this.wait--;
-    if (this.wind > 0) {
-      f.pose = "peru_attack";
-      f.phase = Math.max(0, 0.3 - --this.wind / FPS);
-      if (!this.wind) {
-        f.hit = 1;
-        this.wait = 48;
+  // Choose only from previously visible positions and completed input samples.
+  private decide(): Input {
+    const s = this.past!.style,
+      a = this.fighters[0],
+      f = a.f,
+      cmd = neutral();
+    if (a.stun > 0 || a.window > 0 || a.dash >= 87) return cmd;
+    const lag = Math.max(5, 11 - this.region * 2);
+    const seen =
+      this.history.at(-lag)?.units[1] ??
+      this.history[0]?.units[1] ??
+      this.fighters[1].f;
+    const dx = seen.x - f.x,
+      d = Math.abs(dx),
+      toward = Math.sign(dx) || f.dir;
+    const weight = (k: Move) => preference(s, a.last, d, k);
+    const reach = a.hero
+      ? Math.min(8.8, Math.max(3.4, s.spacing))
+      : Math.min(2.13, Math.max(1.1, s.spacing));
+    const incoming = this.shots.some(
+      (b) =>
+        b.owner === 1 &&
+        (f.x - b.x) * b.dir > 0 &&
+        Math.abs(f.x - b.x) < 2.25 &&
+        b.life < 57,
+    );
+    const nearAttack =
+      d < 3.5 &&
+      /sword_[ab]$|holy_blaze|dark_punisher/.test(seen.pose) &&
+      seen.phase < 0.42;
+    // Recent repeated attacks are a cue to defend, with a cooldown on each decision.
+    if ((incoming || nearAttack) && this.t > this.reacted && !a.pending) {
+      this.reacted = this.t + 28;
+      const pressure = this.observed.length >= 3 ? 0.17 : 0;
+      if (
+        this.random() <
+          Math.min(
+            0.7,
+            0.17 + pressure + 0.14 * weight("parry") + 0.005 * this.round,
+          ) &&
+        a.parryCD <= 0
+      ) {
+        cmd.parry = true;
+        return cmd;
       }
-    } else {
-      f.dir = Math.sign(dx) || f.dir;
-      if (Math.abs(dx) > 1.6 && f.x > this.opponentStart - 0.85) {
-        f.x += f.dir * 0.065;
-        f.pose = "peru_run";
-      } else {
-        f.pose = "peru_idle";
-        if (this.wait <= 0) this.wind = 42;
+      if (this.random() < 0.18 * weight("dash") + 0.1 && a.dash <= 0) {
+        cmd.dash = true;
+        cmd.move = Math.abs(f.x) > 5.5 ? toward : -toward;
+        return cmd;
       }
-      f.phase = this.t / FPS;
+      if (incoming && !f.y && this.random() < 0.26 * weight("jump"))
+        cmd.jump = true;
     }
-    return f;
+    if (this.t >= this.think) {
+      this.think = this.t + 8 + Math.floor(this.random() * 10);
+      const retreat = a.hero ? d < reach - 0.65 : d < 1.15;
+      this.direction =
+        d > reach + 0.3
+          ? toward
+          : retreat && this.random() < 0.5 - 0.15 * s.advance
+            ? -toward
+            : 0;
+      if (Math.abs(f.x) > 6.7 && this.direction === Math.sign(f.x))
+        this.direction = toward;
+      if (
+        d > reach + 3 &&
+        a.dash <= 0 &&
+        this.random() < 0.12 * weight("dash") + 0.03
+      ) {
+        cmd.dash = true;
+        this.direction = toward;
+      }
+      if (!f.y && this.random() < 0.045 * weight("jump")) cmd.jump = true;
+    }
+    cmd.move = this.direction;
+    if (!a.pending && a.cd <= 0 && this.t >= this.nextAttack && !cmd.dash) {
+      const close = d < (a.hero ? 10.5 : 2.65);
+      const cast =
+        d < 3.9 &&
+        a.skill <= 0 &&
+        this.random() < Math.min(0.85, 0.21 + 0.29 * weight("skill"));
+      if (cast || close) {
+        cmd.skill = cast;
+        cmd.hit = !cast;
+        this.nextAttack =
+          this.t +
+          Math.round(
+            Math.max(26, Math.min(52, s.tempo)) * (0.86 + this.random() * 0.56),
+          ) +
+          Math.max(0, 7 - this.region * 3);
+        if (this.random() < 0.15 * weight("attack")) this.nextAttack -= 7;
+      }
+    }
+    return cmd;
   }
-  move(input: Input, rival: Frame) {
-    const f = { ...(this.frames.at(-1) ?? idle(this.start)) };
-    f.hit = 0;
-    this.cd--;
-    this.dash--;
-    this.skill--;
-    this.inv--;
-    this.lock--;
+  private move(owner: number, input: Input) {
+    const a = this.fighters[owner],
+      hero = a.hero,
+      other = this.fighters[1 - owner].f;
+    const f = {
+      ...a.f,
+      hit: 0 as 0 | 1 | 2,
+      guard: false,
+      dash: false,
+      parry: false,
+    };
+    a.f = f;
+    a.cd--;
+    a.dash--;
+    a.inv--;
+    a.skill--;
+    a.lock--;
+    a.parryCD--;
+    a.window--;
+    a.bonus = Math.max(0, a.bonus - 1);
+    f.flash = Math.max(0, --a.flash);
+    f.stun = Math.max(0, a.stun);
     const pose = (name: string) => {
       f.phase = f.pose === name ? f.phase + 1 / FPS : 0;
       f.pose = name;
     };
-    if (input.jump && !f.y && this.dash < 86) {
-      this.vy = 9;
-      this.event("jump", f.x);
+    const face = Math.sign(other.x - f.x) || f.dir;
+    f.x = clamp(f.x + a.vx);
+    a.vx *= 0.82;
+    if (Math.abs(a.vx) < 0.004) a.vx = 0;
+    if (input.jump && !f.y && a.dash < 86 && !f.stun && a.window <= 0) {
+      a.vy = 9;
+      this.note(owner, "jump", input);
+      this.event("jump", f.x, 0, owner);
     }
-    this.vy -= 22 / FPS;
-    f.y = Math.max(0, f.y + this.vy / FPS);
-    if (!f.y) this.vy = 0;
-    if (input.dash && this.dash <= 0) {
-      this.dash = 99;
-      this.inv = 19;
-      this.pending = this.lock = 0;
-      f.dir = input.move || f.dir;
-      this.event("dash", f.x);
+    a.vy -= 22 / FPS;
+    f.y = Math.max(0, f.y + a.vy / FPS);
+    if (!f.y) a.vy = 0;
+    if (a.stun > 0) {
+      a.stun--;
+      pose(hero === 2 ? "peru_hit" : hero ? "witch_hit" : "swordsman_hit");
+      return f;
     }
-    f.dash = this.dash >= 87;
-    f.guard = this.inv > 0;
+    if (hero === 2) {
+      f.dir = face;
+      if (a.pending > 0) {
+        f.pose = "peru_attack";
+        f.phase = Math.max(0, 0.3 - --a.pending / FPS);
+        if (!a.pending) {
+          f.hit = 1;
+          a.cd = 48;
+        }
+      } else {
+        if (Math.abs(other.x - f.x) > 1.6 && f.x > this.opponentStart - 0.85) {
+          f.x += face * 0.065;
+          pose("peru_run");
+        } else {
+          pose("peru_idle");
+          if (a.cd <= 0) a.pending = 42;
+        }
+      }
+      return f;
+    }
+    if (input.parry && a.parryCD <= 0 && a.dash < 87) {
+      a.window = 13;
+      a.parryCD = 54;
+      a.lock = 20;
+      a.pending = 0;
+      a.cd = Math.max(20, a.cd);
+      f.dir = face;
+      this.note(owner, "parry", input);
+      this.event("guard", f.x, 0, owner);
+    }
+    if (a.window > 0) {
+      f.parry = true;
+      pose(hero ? "witch_block" : "swordsman_block");
+      return f;
+    }
+    if (input.dash && a.dash <= 0) {
+      a.dash = 99;
+      a.inv = 19;
+      a.pending = a.lock = 0;
+      f.dir = input.move || face;
+      this.note(owner, "dash", input);
+      this.event("dash", f.x, 0, owner);
+    }
+    f.dash = a.dash >= 87;
+    f.guard = a.inv > 0;
     if (f.dash) {
       f.x = clamp(f.x + f.dir * 0.28);
-      pose(this.hero ? "witch_run" : "run");
-    } else {
-      f.x = clamp(f.x + input.move * (this.pending ? 0.062 : 0.098));
-      if (this.lock <= 0 && input.move) f.dir = input.move;
-      const special = input.skill && this.skill <= 0;
-      if (!this.pending && (special || (input.hit && this.cd <= 0))) {
-        f.dir = rival.x < f.x ? -1 : 1;
-        this.special = special;
-        const alt = ++this.swings % 2 === 0;
-        f.pose = special
-          ? this.hero
-            ? "witch_dark_punisher"
-            : "swordsman_holy_blaze"
-          : this.hero
-            ? "witch_cast_a"
-            : alt
-              ? "sword_b"
-              : "sword_a";
-        f.phase = 0;
-        this.speed = special ? 1.6 : 1.42;
-        this.pending = Math.round(
-          ((special
-            ? this.hero
-              ? 0.7
-              : 0.633
-            : this.hero
-              ? 0.375
-              : alt
-                ? 0.3
-                : 0.267) *
-            FPS) /
-            this.speed,
-        );
-        this.cd = this.lock = special ? 41 : this.hero ? 34 : 27;
-        if (special) this.skill = 408;
-      }
-      if (this.lock > 0) f.phase += this.speed / FPS;
-      else
-        pose(
-          f.y
-            ? "jump_air"
-            : input.move
-              ? this.hero
-                ? "witch_run"
-                : "run"
-              : this.hero
-                ? "witch_idle_stand"
-                : "idle",
-        );
-      if (this.pending > 0 && --this.pending === 0)
-        f.hit = this.special ? 2 : 1;
+      pose(hero ? "witch_run" : "run");
+      return f;
     }
-    this.frames.push(f);
+    f.x = clamp(f.x + input.move * (a.pending ? 0.062 : 0.098));
+    if (a.lock <= 0) f.dir = input.move || face;
+    const special = input.skill && a.skill <= 0;
+    if (a.pending <= 0 && (special || (input.hit && a.cd <= 0))) {
+      f.dir = face;
+      a.special = special;
+      const alt = ++a.swings % 2 === 0;
+      this.note(owner, special ? "skill" : "attack", input);
+      f.pose = special
+        ? hero
+          ? "witch_dark_punisher"
+          : "swordsman_holy_blaze"
+        : hero
+          ? "witch_cast_a"
+          : alt
+            ? "sword_b"
+            : "sword_a";
+      f.phase = 0;
+      a.speed = (special ? 1.6 : 1.42) * (owner === 0 ? 0.79 : 1);
+      a.pending = Math.round(
+        ((special ? (hero ? 0.7 : 0.633) : hero ? 0.375 : alt ? 0.3 : 0.267) *
+          FPS) /
+          a.speed,
+      );
+      a.cd = a.lock = special ? 41 : hero ? 34 : 27;
+      if (special) a.skill = 360;
+    }
+    if (a.lock > 0) f.phase += a.speed / FPS;
+    else
+      pose(
+        f.y
+          ? "jump_air"
+          : input.move
+            ? hero
+              ? "witch_run"
+              : "run"
+            : hero
+              ? "witch_idle_stand"
+              : "idle",
+      );
+    if (a.pending > 0 && --a.pending === 0) f.hit = a.special ? 2 : 1;
     return f;
   }
-
-  contact(target: Frame, owner: number, base: number) {
-    if (target.guard) {
-      if (owner === 0 && this.t - this.lastEvade > 20) {
-        this.lastEvade = this.t;
-        this.dodges++;
-        this.bonus = 110;
-        this.event("counter", target.x);
-      }
-      return;
-    }
-    if (owner === 0) {
-      const n = Math.round(base * this.power);
-      this.hp = Math.max(0, this.hp - n);
-      this.event("hurt", target.x, n, 0);
-    } else {
-      const n = Math.round(base * (this.bonus > 0 ? 1.8 : 1));
-      this.bonus = 0;
-      this.enemyHP = Math.max(0, this.enemyHP - n);
-      this.event("damage", target.x, n);
-    }
+  private push(a: Fighter, dir: number, force: number, stun: number) {
+    a.vx = dir * force;
+    a.stun = stun;
+    a.pending = 0;
+    a.lock = 0;
+    a.window = 0;
+    a.f.stun = stun;
+    a.f.phase = 0;
+    a.f.pose =
+      a.hero === 2 ? "peru_hit" : a.hero ? "witch_hit" : "swordsman_hit";
   }
-  attack(f: Frame, target: Frame, hero: number, owner: number) {
+  private contact(owner: number, base: number, dir: number, shot?: Shot) {
+    const source = this.fighters[owner],
+      def = this.fighters[1 - owner],
+      f = def.f;
+    if (f.parry) {
+      def.bonus = 105;
+      def.cd = 0;
+      def.lock = 0;
+      def.window = 0;
+      def.parryCD = 32;
+      if (!owner) this.parries++;
+      this.event("parry", f.x, shot ? 1 : 0, 1 - owner);
+      if (shot) {
+        shot.owner = 1 - owner;
+        shot.dir *= -1;
+        shot.life = 78;
+        shot.reflected = true;
+        shot.x = f.x + shot.dir * 0.34;
+        return true;
+      }
+      this.push(source, -dir, 0.16, 34);
+      return false;
+    }
+    if (f.guard) {
+      if (this.t - def.lastEvade > 20) {
+        def.lastEvade = this.t;
+        def.bonus = 85;
+        if (!owner) this.dodges++;
+        this.event("counter", f.x, 0, 1 - owner);
+      }
+      return false;
+    }
+    const boosted = source.bonus > 0;
+    const n = Math.round(base * (owner ? 1 : this.power) * (boosted ? 1.8 : 1));
+    source.bonus = 0;
+    const heavy = base >= 35 || boosted || !!shot?.reflected;
+    if (!heavy && def.pending > 0) def.vx = dir * (shot ? 0.085 : 0.135);
+    else
+      this.push(def, dir, heavy ? 0.31 : shot ? 0.085 : 0.135, heavy ? 13 : 6);
+    def.flash = f.flash = heavy ? 9 : 6;
+    if (owner) {
+      this.enemyHP = Math.max(0, this.enemyHP - n);
+      this.combo = this.t - this.lastHit < 63 ? this.combo + 1 : 1;
+      this.lastHit = this.t;
+    } else {
+      this.hp = Math.max(0, this.hp - n);
+      this.combo = 0;
+    }
+    this.event(owner ? "damage" : "hurt", f.x, n, owner);
+    if (heavy) this.event("heavy", f.x, n, owner);
+    return false;
+  }
+  private attack(owner: number) {
+    const { f, hero } = this.fighters[owner],
+      target = this.fighters[1 - owner].f;
     if (!f.hit) return;
     const dx = (target.x - f.x) * f.dir,
       dy = Math.abs(f.y - target.y);
     if (hero === 2) {
       this.event("swing", f.x + f.dir, 0, owner);
       if (dx > -0.4 && dx < 2.3 && target.y < 1.12)
-        this.contact(target, owner, 24);
+        this.contact(owner, 24, f.dir);
       else if (dx >= 2.3)
-        this.shots.push({ owner, x: f.x, y: 1, dir: f.dir, life: 82 });
+        this.shots.push({
+          owner,
+          x: f.x,
+          y: 1,
+          dir: f.dir,
+          life: 115,
+          reflected: false,
+        });
     } else if (f.hit === 2) {
       this.event(hero ? "ice" : "blaze", f.x, 0, owner);
       if (Math.abs(dx) < 4.05 && target.y < 1.45)
-        this.contact(target, owner, hero ? 37 : 43);
+        this.contact(owner, hero ? 37 : 43, Math.sign(target.x - f.x) || f.dir);
     } else if (hero === 1) {
-      this.shots.push({ owner, x: f.x, y: f.y + 1, dir: f.dir, life: 62 });
+      this.shots.push({
+        owner,
+        x: f.x,
+        y: f.y + 1,
+        dir: f.dir,
+        life: 75,
+        reflected: false,
+      });
       this.event("bolt", f.x, 0, owner);
     } else {
       this.event("slash", f.x + 1.18 * f.dir, f.dir, owner);
-      if (dx >= -0.48 && dx < 2.72 && dy < 1.23)
-        this.contact(target, owner, 19);
+      if (dx >= -0.48 && dx < 2.72 && dy < 1.23) this.contact(owner, 19, f.dir);
     }
   }
   step(input: Input) {
     if (this.done) throw Error("Duel finished");
     this.events = [];
-    this.bonus = Math.max(0, this.bonus - 1);
-    const past = this.past ? this.at(this.t) : this.monster(),
-      now = this.move(input, past);
-    this.attack(past, now, this.enemyHero, 0);
-    this.attack(now, past, this.hero, 1);
+    this.observed = this.observed.filter((t) => this.t - t < 120);
+    const ai = this.past ? this.decide() : neutral();
+    const past = this.move(0, ai),
+      now = this.move(1, input);
+    if (now.hit) this.observed.push(this.t);
+    this.frames.push(now);
+    this.attack(0);
+    this.attack(1);
     this.shots = this.shots.filter((b) => {
       b.x += b.dir * (b.owner === 0 && !this.past ? 0.115 : 0.195);
       const foe = b.owner ? past : now;
-      if (Math.abs(foe.x - b.x) < 0.52 && Math.abs(foe.y + 0.92 - b.y) < 0.86) {
-        this.contact(foe, b.owner, 15);
-        return false;
-      }
+      if (Math.abs(foe.x - b.x) < 0.52 && Math.abs(foe.y + 0.92 - b.y) < 0.86)
+        return this.contact(b.owner, b.reflected ? 23 : 15, b.dir, b);
       return --b.life > 0 && Math.abs(b.x) < 8.6;
     });
-    let wind = this.wind;
-    if (this.past)
-      for (let i = 1; i <= 24; i++)
-        if (this.at(this.t + i).hit) {
-          wind = i;
-          break;
-        }
+    if (this.t - this.lastHit > 63) this.combo = 0;
+    const [enemy, me] = this.fighters;
     const m: Moments = {
       units: [past, now],
       shots: this.shots.map((b) => ({ ...b })),
       events: this.events,
       hp: this.hp,
       enemyHP: this.enemyHP,
-      skill: this.skill,
-      dash: this.dash,
-      wind,
-      bonus: this.bonus,
+      skill: me.skill,
+      dash: me.dash,
+      wind: enemy.pending,
+      bonus: me.bonus,
       dodges: this.dodges,
+      parryCD: me.parryCD,
+      parries: this.parries,
+      combo: this.combo,
     };
     this.history.push(m);
     this.t++;

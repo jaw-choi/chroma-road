@@ -1,81 +1,98 @@
-﻿import { Duel, LENGTH } from "../src/game/duel.ts";
+﻿import { Duel, LENGTH, limits } from "../src/game/duel.ts";
 import assert from "node:assert/strict";
-const idle = { move: 0, hit: false, dash: false, skill: false, jump: false };
-function fight(hero, round, prev, plan) {
-  const d = new Duel(hero, round, prev);
+const idle = { move: 0, hit: false, skill: false, dash: false, jump: false };
+function fight(hero, round, prev, seed, plan) {
+  const d = new Duel(hero, round, prev, seed);
   while (!d.done) {
-    const target = prev
-      ? d.at(d.t)
-      : (d.history.at(-1)?.units[0] ?? { x: 4.8 });
-    const x = d.frames.at(-1)?.x ?? d.start,
-      dx = target.x - x,
+    const [enemy, player] = d.fighters,
+      dx = enemy.f.x - player.f.x,
       dist = Math.abs(dx);
-    const delay = (plan % 9) * 6;
-    const dir = Math.sign(dx);
-    const move =
-      d.t < delay
-        ? 0
-        : dist > (hero ? 6 : 1.45)
-          ? dir
-          : plan % 3 === 1
-            ? -dir
-            : 0;
-    const danger = d.history.at(-1)?.wind ?? 0;
+    const dir = Math.sign(dx),
+      reach = hero ? 4 + (plan % 4) : 1.25;
+    const incoming = d.shots.some(
+      (b) =>
+        !b.owner &&
+        Math.abs(player.f.x - b.x) < 1.15 &&
+        b.dir * (player.f.x - b.x) > 0,
+    );
+    const threat = incoming || (enemy.pending === 6 && dist < 3.5);
+    const parry = plan % 3 !== 1 && threat && player.parryCD <= 0;
+    const jump = !parry && threat && plan % 2 === 0;
     d.step({
-      ...idle,
-      move,
-      hit: d.t >= delay,
-      skill: dist < 3.65 && plan % 4 !== 0,
-      dash: plan > 1 && danger === 5 && dist < 3,
-      jump: plan > 2 && (d.t + plan * 15) % 86 === 0,
+      move: dist > reach ? dir : hero && dist < 3 ? -dir : 0,
+      hit: true,
+      skill: dist < 3.5 && plan % 5 !== 4,
+      parry,
+      jump,
+      dash: !parry && !jump && threat && plan % 4 === 1,
     });
   }
   return d;
 }
-const first = fight(0, 0, undefined, 0);
+const first = fight(0, 0, undefined, 1, 0);
 assert.ok(first.won);
-const tape = first.record(),
-  loss = new Duel(0, 1, tape);
-assert.equal(loss.start, first.opponentStart);
-assert.equal(loss.opponentStart, first.start);
-while (!loss.done) {
-  const m = loss.step(idle);
-  if (loss.t <= tape.frames.length)
-    assert.deepEqual(m.units[0], tape.frames[loss.t - 1]);
-}
+const tape = first.record();
+const run = (seed, move) => {
+  const d = new Duel(0, 1, tape, seed);
+  assert.equal(d.start, first.opponentStart);
+  assert.equal(d.opponentStart, first.start);
+  while (!d.done) d.step({ ...idle, move });
+  return d;
+};
+const loss = run(1, 0);
 assert.equal(loss.hp, 0);
 assert.throws(() => loss.record());
-const passive = new Duel(1, 1, tape);
-while (!passive.done) passive.step({ ...idle, move: 1 });
-assert.ok(passive.t === LENGTH && !passive.won);
+const path = (d) => d.history.slice(0, 220).map((m) => m.units[0].x);
+assert.deepEqual(path(loss), path(run(1, 0)));
+assert.notDeepEqual(path(loss), path(run(1, -1)));
+assert.notDeepEqual(path(loss), path(run(993, 0)));
+const guard = new Duel(0, 0);
+for (let t = 0; t < 192; t++) guard.step({ ...idle, parry: t === 119 });
+assert.equal(guard.hp, limits[0]);
+assert.equal(guard.parries, 1);
+assert.ok(guard.enemyHP < guard.maxEnemy);
+assert.ok(
+  guard.history.some((m) => m.shots.some((b) => b.reflected && b.owner === 1)),
+);
+const early = new Duel(0, 0);
+for (let t = 0; t < 142; t++) early.step({ ...idle, parry: t === 80 });
+assert.ok(early.hp < limits[0] && early.frames.at(-1).x < early.start);
+const close = new Duel(0, 0);
+close.fighters[1].f.x = 3.4;
+for (let i = 0; i < 65; i++) close.step({ ...idle, parry: i === 35 });
+assert.equal(close.parries, 1);
+assert.ok(close.fighters[0].stun > 0);
+assert.equal(close.hp, limits[0]);
+assert.ok(close.fighters[0].f.x > close.opponentStart);
+assert.deepEqual(
+  close.history[0].units.map((f) => f.x),
+  [4.8, 3.4],
+);
+assert.equal(LENGTH, 36 * 60);
 let prev,
-  counters = 0;
-for (let i = 0; i < 30; i++) {
+  attempts = 0,
+  parries = 0,
+  seconds = 0;
+for (let r = 0; r < 30; r++) {
   let d;
-  for (let p = 0; p < 72; p++) {
-    d = fight((i + Math.floor(p / 36)) % 2, i, prev, p);
+  for (let plan = 0; plan < 24; plan++) {
+    d = fight((r + Math.floor(plan / 12)) % 2, r, prev, 91 + r, plan);
+    attempts++;
     if (d.won) break;
   }
-  assert.ok(d.won, "stalled at " + i);
-  if (prev) assert.equal(d.start, prev.opponentStart);
+  assert.ok(d.won, "unbeaten round " + r);
   prev = d.record();
-  counters += d.dodges;
+  parries += d.parries;
+  seconds += d.t / 60;
 }
 console.log(
-  "PASS 30 duels, alternating spawns, exact replay, past-self KO, timeout, victory-only recording, counters",
-  counters,
+  "PASS 30 wins, attempts",
+  attempts,
+  "parries",
+  parries,
+  "combat seconds",
+  Math.round(seconds),
 );
-
-// Repeating the same winning opening loses. Dodging just one volley reverses it.
-function stationaryMage(previous, dodgeAt = -1) {
-  const d = new Duel(1, previous ? 1 : 0, previous);
-  while (!d.done) d.step({ ...idle, hit: true, dash: d.t === dodgeAt });
-  return d;
-}
-const mage = stationaryMage().record();
-const repeat = stationaryMage(mage),
-  adapt = stationaryMage(mage, 24);
-assert.equal(repeat.hp, 0);
-assert.ok(repeat.enemyHP > 0);
-assert.ok(adapt.won && adapt.dodges === 1);
-console.log("PASS mage rematch: same input loses, one timed dodge wins");
+console.log(
+  "PASS adaptive paths, varied decisions, replay snapshots, melee stun, projectile return, early parry and knockback",
+);
