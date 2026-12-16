@@ -252,7 +252,7 @@ const old = {
   inputs: btoa(
     String.fromCharCode(
       ...Array.from({ length: 597 }, (_, t) =>
-        encode({ ...idle, hit: t % 18 === 0, time: t === 1 }),
+        encode({ ...idle, hit: t % 18 === 0, time: t === 1 }) & 255,
       ),
     ),
   ),

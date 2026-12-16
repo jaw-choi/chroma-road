@@ -75,8 +75,10 @@ let region = 0,
   ground = 6,
   center = 9;
 const lane = 7.5;
+// Effects spawned from duel events follow the depth of the fighter that caused them.
+let eventDepth = 0;
 const pos = (x: number, y = 0, z = 0) =>
-  new T.Vector3(center + x, ground + y, lane + z);
+  new T.Vector3(center + x, ground + y, lane + eventDepth + z);
 function arena(r: number) {
   region = r;
   [center, ground] = B.centers[r];
@@ -86,8 +88,8 @@ function arena(r: number) {
     "linear-gradient(#9969a5,#ffc68a 55%,#ffefb9)",
     "radial-gradient(ellipse at 70% 42%,#6674b4,#202344 59%,#110f25)",
   ][r];
-  cam.position.copy(pos(0, 4.1, 14.2));
-  cam.lookAt(pos(0, 1.68));
+  cam.position.copy(pos(0, 7.2, 13.6));
+  cam.lookAt(pos(0, 1.1, -0.4));
   cam.updateMatrixWorld();
 }
 function place(el: HTMLElement, v: T.Vector3) {
@@ -250,7 +252,7 @@ function pause() {
     "pause",
     `<div class="caption">TIME SUSPENDED</div><h2>시간 정지</h2>
  <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>Q를 세 번 누르면 마지막 공격이 상대를 띄웁니다. 깜빡이는 1초 동안은 무적입니다.<br>W로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 완벽 회피 성공 후 다음 공격 피해가 80% 증가합니다.<br>Space · ${powers[ability]}　${details[ability]} (한 번)　/　${loop.past ? "상대 · " + powers[loop.abilities[0]] : "첫 상대는 시간 능력이 없습니다"}</p>
- <p>← → 이동　·　↑ 점프　·　Q 연속 공격　·　W 패링　·　E 회피　·　R 필살기</p>
+ <p>← → ↑ ↓ 이동　·　A 점프　·　공중 Q 내려 공격　·　Q 연속 공격　·　W 패링　·　E 회피　·　R 필살기</p>
  <div class="row"><button id="quit">처음으로</button><button id="retry">재도전</button><button class="gold" id="continue">계속하기　Esc</button></div>`,
   );
   $("continue").onclick = pause;
@@ -433,7 +435,7 @@ function buildHUD() {
  <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><i></i><div id="enemyHP"></div></div></div>
  <div class="wave"><em>${chapters[chapter(loop.round)]}　 ·　 ${loop.round + 1} / ${ROUNDS}</em><span id="timer"></span></div>
  <div class="tip" id="tip"></div><div id="flash"></div><div id="combo"></div>
- <div class="skills"><div class="walk"><kbd>←</kbd><kbd>→</kbd> 이동　<kbd>↑</kbd> 점프</div>
+ <div class="skills"><div class="walk"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 이동　<kbd>A</kbd> 점프</div>
  ${[
    ["Q", "공격", "attack"],
    ["W", "패링", "parry"],
@@ -606,15 +608,16 @@ function drawRanges(m: Moments) {
   const w = canvas.width,
     h = canvas.height;
   ctx.clearRect(0, 0, w, h);
-  function project(x: number, y: number) {
-    const v = pos(x, y, 0.06).project(cam);
+  function project(x: number, y: number, z = 0) {
+    const v = pos(x, y, z).project(cam);
     return [((1 + v.x) * w) / 2, ((1 - v.y) * h) / 2];
   }
   function outline(box: Zone, color: string, active: boolean, bolt = false) {
-    const [x1, y1] = project(box.left, box.high),
-      [x2, y2] = project(box.right, box.high);
-    const [x3, y3] = project(box.right, box.low),
-      [x4, y4] = project(box.left, box.low);
+    const z = box.z ?? 0;
+    const [x1, y1] = project(box.left, box.high, z),
+      [x2, y2] = project(box.right, box.high, z);
+    const [x3, y3] = project(box.right, box.low, z),
+      [x4, y4] = project(box.left, box.low, z);
     ctx.save();
     ctx.beginPath();
     if (bolt) ctx.roundRect(x1, y1, x2 - x1, y3 - y1, 21);
@@ -655,8 +658,8 @@ function drawRanges(m: Moments) {
   }
   function trajectory(f: Frame, hero: number, color: string) {
     const end = f.x + f.dir * (hero === 2 ? 13.225 : 14.625);
-    const [x, y] = project(f.x, f.y + 1),
-      [to] = project(end, f.y + 1);
+    const [x, y] = project(f.x, f.y + 1, f.z ?? 0),
+      [to] = project(end, f.y + 1, f.z ?? 0);
     ctx.save();
     ctx.strokeStyle = color;
     ctx.lineWidth = 3;
@@ -677,7 +680,7 @@ function drawRanges(m: Moments) {
     ctx.restore();
   }
   m.units.forEach((f, i) => {
-    if (f.down || (!f.wind && !f.hit)) return;
+    if (f.down || (!f.wind && !f.hit) || f.air === "dive") return;
     const hero = i ? loop.hero : loop.enemyHero;
     const box = zone(f, hero);
     const ranged =
@@ -698,6 +701,7 @@ function drawRanges(m: Moments) {
   for (const b of m.shots)
     outline(
       {
+        z: b.z,
         left: b.x - shotWidth,
         right: b.x + shotWidth,
         low: b.y - shotHeight,
@@ -712,16 +716,16 @@ function paint(m: Moments, t: number) {
   drawRanges(m);
   m.units.forEach((f, i) => {
     const a = actors[i],
-      z = i ? 0.26 : -0.14;
+      z = f.z ?? 0;
     a.c.root.position.copy(pos(f.x, f.y, z));
-    a.c.root.rotation.y = (f.dir * Math.PI) / 2;
+    a.c.root.rotation.y = f.yaw ?? (f.dir * Math.PI) / 2;
     a.c.sampleDuel(f);
     const fade =
       f.down > 0 && (reduced.matches || Math.floor(f.down / 7) % 2 === 0);
 
     a.tag.classList.toggle("invulnerable", f.down > 0);
     a.shield.hidden = !f.parry;
-    if (f.parry) place(a.shield, pos(f.x, f.y + 1, 0.6));
+    if (f.parry) place(a.shield, pos(f.x, f.y + 1, z + 0.34));
     for (const material of a.disposed) {
       if (material.transparent !== fade) {
         material.transparent = fade;
@@ -738,7 +742,7 @@ function paint(m: Moments, t: number) {
     }
     a.shadow.position.copy(pos(f.x, 0.026, z));
     a.shadow.scale.set(0.55, 0.38, 1);
-    const overlap = Math.abs(m.units[0].x - m.units[1].x) < 1.25;
+    const overlap = Math.abs(m.units[0].x - m.units[1].x) < 1.25 && Math.abs((m.units[0].z ?? 0) - (m.units[1].z ?? 0)) < 0.9;
     place(a.tag, pos(f.x, f.y + 2.22 + (!i && overlap ? 0.58 : 0), z));
     if (!i) {
       a.tag.textContent = m.wind
@@ -769,9 +773,9 @@ function paint(m: Moments, t: number) {
     if (f) {
       a.tag.textContent = "협공 · " + (f.wind / FPS).toFixed(1) + "초";
       a.c.sampleDuel(f);
-      a.c.root.position.copy(pos(f.x, f.y, -0.48));
+      a.c.root.position.copy(pos(f.x, f.y, (f.z ?? 0) - 0.48));
       a.c.root.rotation.y = (f.dir * Math.PI) / 2;
-      place(a.tag, pos(f.x, f.y + 3.05));
+      place(a.tag, pos(f.x, f.y + 3.05, f.z ?? 0));
     }
   }
   m.ghosts.forEach((f, i) => {
@@ -780,9 +784,9 @@ function paint(m: Moments, t: number) {
     a.tag.hidden = !f;
     if (f) {
       a.c.sampleDuel(f);
-      a.c.root.position.copy(pos(f.x, f.y, 0.45));
+      a.c.root.position.copy(pos(f.x, f.y, (f.z ?? 0) + 0.45));
       a.c.root.rotation.y = (f.dir * Math.PI) / 2;
-      place(a.tag, pos(f.x, f.y + 2.8));
+      place(a.tag, pos(f.x, f.y + 2.8, f.z ?? 0));
     }
   });
   for (let i = 0; i < Math.max(projectiles.length, m.shots.length); i++) {
@@ -797,7 +801,7 @@ function paint(m: Moments, t: number) {
     const mesh = projectiles[i];
     mesh.visible = !!b;
     if (b) {
-      mesh.position.copy(pos(b.x, b.y, 0.53));
+      mesh.position.copy(pos(b.x, b.y, b.z ?? 0));
       const index = b.reflected || b.finisher ? 2 : b.owner;
       mesh.material = orb[index];
       const trail = mesh.children[0] as T.Sprite;
@@ -866,7 +870,34 @@ function effects(m: Moments) {
   const heavy = m.events.some((e) => e.type === "heavy");
   for (const { type, x, n, owner } of m.events) {
     const mine = owner === 1;
+    const hitTarget = type === "damage" || type === "hurt";
+    eventDepth =
+      type === "splash" ? n : (m.units[hitTarget ? 1 - owner : owner]?.z ?? 0);
     switch (type) {
+      case "airStart":
+        sound(n ? 520 : 300, 0.14, n ? 900 : 140, 0.03);
+        break;
+      case "slam":
+        fx.spawn("swordsman_slash_wide", pos(x, 0.35, 0.2), 3.1, {
+          dur: 0.24,
+          tint: mine ? 0xffffff : 0xff5252,
+        });
+        fx.spawn("dust_puff", pos(x, 0.15), 3.2);
+        impact(x, 0.4, 1);
+        sound(90, 0.32, 40, 0.08);
+        break;
+      case "dive":
+        fx.spawn("witch_cast_glow", pos(x, m.units[owner].y + 0.7), 1.4, {
+          dur: 0.18,
+          tint: mine ? 0x72fff4 : 0xff818b,
+        });
+        sound(mine ? 860 : 450, 0.16, 240);
+        break;
+      case "splash":
+        fx.spawn("dust_puff", pos(x, 0.1), 1.4, {
+          tint: owner ? 0x72fff4 : 0xff818b,
+        });
+        break;
       case "awaken":
         pulse("초월　·　모든 기억이 깨어납니다");
         fx.spawn("witch_magic_burst", pos(x, 1), 5);
@@ -1017,6 +1048,7 @@ function effects(m: Moments) {
   const signal = m.events.find(
     (e) => e.type === "read" || e.type === "break" || e.type === "perfect",
   );
+  eventDepth = 0;
   if (signal) {
     const msg = m.events.some((e) => e.type === "read")
       ? "READ　·　습관 간파"
@@ -1211,7 +1243,8 @@ function tapped(code: string) {
 function input(): Input {
   return {
     move: Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft")),
-    jump: tapped("ArrowUp"),
+    depth: Number(keys.has("ArrowDown")) - Number(keys.has("ArrowUp")),
+    jump: tapped("KeyA"),
     time: tapped("Space"),
     hit: tapped("KeyQ"),
     parry: tapped("KeyW"),
@@ -1222,7 +1255,7 @@ function input(): Input {
 window.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (e.target instanceof HTMLSelectElement && e.code !== "Escape") return;
-  if (["ArrowLeft", "ArrowRight", "ArrowUp", "Space"].includes(e.code))
+  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(e.code))
     e.preventDefault();
   const i = e.key === "1" ? 0 : e.key === "2" ? 1 : -1;
   if (e.code === "KeyM") $("mute")?.click();
@@ -1262,7 +1295,7 @@ window.addEventListener("keydown", (e) => {
         [index]?.click();
     } else if (i >= 0) next(i);
   } else if (mode === "fight") {
-    if (["KeyQ", "KeyW", "KeyE", "KeyR", "Space", "ArrowUp"].includes(e.code)) {
+    if (["KeyQ", "KeyW", "KeyE", "KeyR", "Space", "KeyA"].includes(e.code)) {
       taps.set(
         e.code,
         Math.min(e.code === "KeyQ" ? 3 : 1, (taps.get(e.code) ?? 0) + 1),

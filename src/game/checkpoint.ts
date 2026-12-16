@@ -1,7 +1,7 @@
 ﻿import { Duel, powers, LENGTH, ROUNDS, type Input } from "./duel.ts";
 import { challenger, chapter } from "./campaign.ts";
 
-// Store one byte per tick, then replay the same seeded simulation to rebuild
+// Store two bytes per tick, then replay the same seeded simulation to rebuild
 // full snapshots, habit analyses and partners. No models or frame arrays in storage.
 const keys = ["hit", "parry", "dash", "skill", "jump", "time"] as const;
 export function encode(input: Input) {
@@ -9,11 +9,11 @@ export function encode(input: Input) {
   keys.forEach((k, i) => {
     if (input[k]) value |= 4 << i;
   });
-  return value;
+  return value | (((input.depth??0)+1)<<8);
 }
 export function decode(value: number): Input {
   const cmd: Input = {
-    move: (value & 3) - 1,
+    move: (value & 3) - 1,depth:(value>>8)-1,
     hit: false,
     dash: false,
     skill: false,
@@ -46,7 +46,7 @@ export function createDuel(
   return d;
 }
 export type SavedWin = {
-  version?: 2;
+  version?: 2|3;
   hero: number;
   ability: number;
   losses: number;
@@ -57,12 +57,12 @@ export type SavedWin = {
 export function snapshot(d: Duel, seed: number, inputs: number[]): SavedWin {
   if (!d.won || inputs.length !== d.t) throw Error("Incomplete recording");
   return {
-    version: 2,
+    version: 3,
     hero: d.hero,
     ability: d.ability,
     losses: d.losses,
     seed,
-    inputs: btoa(String.fromCharCode(...inputs)),
+    inputs: btoa(inputs.map(n=>String.fromCharCode(n&255,n>>8)).join("")),
     hp: d.hp,
   };
 }
@@ -76,7 +76,7 @@ export function parseSave(raw: string): SavedWin[] {
       (r) =>
         !r ||
         ![0, 1].includes(r.hero) ||
-        (r.version !== undefined && r.version !== 2) ||
+        (r.version !== undefined && r.version !== 2&&r.version!==3) ||
         !Number.isInteger(r.ability) ||
         (!powers[r.ability] && !(r.version === undefined && r.ability === 3)) ||
         !Number.isSafeInteger(r.losses) ||
@@ -85,7 +85,7 @@ export function parseSave(raw: string): SavedWin[] {
         r.seed < 0 ||
         r.seed > 4294967295 ||
         typeof r.inputs !== "string" ||
-        r.inputs.length > 4 * Math.ceil(LENGTH / 3),
+        r.inputs.length > 4 * Math.ceil(LENGTH*(r.version===3?2:1) / 3),
     )
   )
     throw Error("Invalid archive");
@@ -106,7 +106,13 @@ export function restore(records: SavedWin[]) {
       duel.ability = r.ability;
       if (duel.past) duel.past.ability = records[wins.length - 1].ability;
     }
-    for (const byte of atob(r.inputs)) duel.step(decode(byte.charCodeAt(0)));
+    duel.classic=r.version!==3
+    const raw=atob(r.inputs)
+    for(let i=0;i<raw.length;i+=duel.classic?1:2){
+      const high=duel.classic?1:raw.charCodeAt(i+1)
+      if(![0,1,2].includes(high))throw Error("Invalid depth")
+      duel.step(decode(raw.charCodeAt(i)|(high<<8)))
+    }
     if (!duel.won || duel.hp !== r.hp) throw Error("Replay mismatch");
     duel.legacyDelay = undefined;
     if (duel.ability === 3) duel.ability = 0;
