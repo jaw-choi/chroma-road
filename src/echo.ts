@@ -16,7 +16,7 @@ import {
   DOWN,
   zone,
   shotWidth,
-  shotHeight,
+  boltDepth,
   type Zone,
   FPS,
   LENGTH,
@@ -563,11 +563,13 @@ function display(m: Moments, t: number) {
     m.bonus > 0
       ? "반격 준비　·　다음 타격 ×1.8"
       : !loop.past
-        ? t < 255
-          ? "← → 이동　·　Q를 세 번 누르면 마지막 타격으로 상대를 띄웁니다"
-          : t < 530
-            ? "맞기 직전 W로 패링하세요. 마법탄은 반사됩니다."
-            : "청록색은 내 공격 범위, 붉은색은 상대의 공격 범위입니다"
+        ? t < 220
+          ? "← → ↑ ↓ 이동　·　Q를 세 번 누르면 마지막 타격으로 상대를 띄웁니다"
+          : t < 420
+            ? "A 점프 후 Q　·　검사는 내려찍기, 마녀는 아래로 마법탄"
+            : t < 620
+              ? "맞기 직전 W로 패링하세요. 마법탄은 반사됩니다."
+              : "바닥의 청록색은 내 공격 범위, 붉은색은 상대 범위　·　↑ ↓로 비켜서면 피합니다"
         : t < 175
           ? `${loop.start > 0 ? "오른쪽" : "왼쪽"}에서 시작　·　상대가 익힌 습관　·　${describe(loop.past.style)}`
           : t < 340
@@ -612,52 +614,54 @@ function drawRanges(m: Moments) {
     const v = pos(x, y, z).project(cam);
     return [((1 + v.x) * w) / 2, ((1 - v.y) * h) / 2];
   }
-  function outline(box: Zone, color: string, active: boolean, bolt = false) {
-    const z = box.z ?? 0;
-    const [x1, y1] = project(box.left, box.high, z),
-      [x2, y2] = project(box.right, box.high, z);
-    const [x3, y3] = project(box.right, box.low, z),
-      [x4, y4] = project(box.left, box.low, z);
+  // Hit boxes are drawn on the floor so their depth (front-back) is readable.
+  function floor(
+    left: number,
+    right: number,
+    z: number,
+    half: number,
+    color: string,
+    active: boolean,
+  ) {
+    const corners = [
+      project(left, 0.03, z - half),
+      project(right, 0.03, z - half),
+      project(right, 0.03, z + half),
+      project(left, 0.03, z + half),
+    ];
     ctx.save();
     ctx.beginPath();
-    if (bolt) ctx.roundRect(x1, y1, x2 - x1, y3 - y1, 21);
-    else {
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.lineTo(x3, y3);
-      ctx.lineTo(x4, y4);
-      ctx.closePath();
-    }
-    const fill = ctx.createLinearGradient(0, y1, 0, y3);
-    fill.addColorStop(0, color + (active ? "46" : "21"));
-    fill.addColorStop(0.58, color + "08");
-    fill.addColorStop(1, color + (active ? "75" : "41"));
-    ctx.fillStyle = fill;
+    corners.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    ctx.fillStyle = color + (active ? "5c" : "26");
     ctx.fill();
     ctx.lineJoin = "round";
     ctx.strokeStyle = "#071126aa";
-    ctx.lineWidth = active ? 8 : 5;
+    ctx.lineWidth = active ? 7 : 5;
     ctx.stroke();
     if (!active) ctx.setLineDash([14, 7]);
     ctx.strokeStyle = color;
-    ctx.lineWidth = active ? 4 : 3;
-    ctx.stroke();
-    if (!bolt) {
-      ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.moveTo(x4, y4 - 18);
-      ctx.lineTo(x4, y4);
-      ctx.lineTo(x3, y3);
-      ctx.lineTo(x3, y3 - 18);
-      ctx.lineWidth = 5;
+    ctx.lineWidth = active ? 4 : 2.5;
+    if (active) {
       ctx.shadowColor = color;
-      ctx.shadowBlur = 10;
-      ctx.stroke();
+      ctx.shadowBlur = 12;
     }
+    ctx.stroke();
     ctx.restore();
+  }
+  function outline(box: Zone, color: string, active: boolean) {
+    floor(box.left, box.right, box.z ?? 0, box.half ?? 0.6, color, active);
   }
   function trajectory(f: Frame, hero: number, color: string) {
     const end = f.x + f.dir * (hero === 2 ? 13.225 : 14.625);
+    floor(
+      Math.min(f.x, end),
+      Math.max(f.x, end),
+      f.z ?? 0,
+      boltDepth,
+      color,
+      false,
+    );
     const [x, y] = project(f.x, f.y + 1, f.z ?? 0),
       [to] = project(end, f.y + 1, f.z ?? 0);
     ctx.save();
@@ -699,16 +703,12 @@ function drawRanges(m: Moments) {
     else
       outline(zone(m.assist, loop.partner.hero), "#e8a4ff", m.assist.wind < 6);
   for (const b of m.shots)
-    outline(
-      {
-        z: b.z,
-        left: b.x - shotWidth,
-        right: b.x + shotWidth,
-        low: b.y - shotHeight,
-        high: b.y + shotHeight,
-      },
+    floor(
+      b.x - shotWidth,
+      b.x + shotWidth,
+      b.z ?? 0,
+      boltDepth,
       b.reflected || b.finisher ? "#ffe95c" : b.owner ? "#62fff2" : "#ff605e",
-      true,
       true,
     );
 }

@@ -164,7 +164,9 @@ class Fighter {
   }
 }
 // Shared combat and telegraph bounds, measured against the opponent's chest.
-export const DEPTH=2.55, boltDepth=.53, slamReach=2.12,slamDepth=1.32;
+export const DEPTH=2.55, boltDepth=.95, slamReach=2.3,slamDepth=1.9;
+// Half-depth of each melee hit box: wide enough that a near-aligned swing connects.
+export const swingDepth={sword:1.25,finisher:1.6,peru:1.2,ultimate:2.5};
 const boundZ=(z:number)=>Math.max(-DEPTH,Math.min(DEPTH,z))
 export type Zone = {z?:number;half?:number; left: number; right: number; low: number; high: number };
 export const CHEST = 0.92;
@@ -184,7 +186,7 @@ export function zone(f: Frame, hero: number): Zone {
   const band = hero === 1 ? 0.86 : 1.23;
   return {
     left,
-    right,z:f.z,half:f.ultimate?1.95:hero===2?.82:hero===1?boltDepth:f.chain===3?1.15:.85,
+    right,z:f.z,half:f.ultimate?swingDepth.ultimate:hero===2?swingDepth.peru:hero===1?boltDepth:f.chain===3?swingDepth.finisher:swingDepth.sword,
     low: f.ultimate || hero === 2 ? 0 : Math.max(0, f.y + CHEST - band),
     high: f.ultimate
       ? CHEST + 1.45
@@ -926,7 +928,7 @@ export class Duel {
       const enemy=this.fighters[0],seen=this.history.at(-8)?.units[1]??this.fighters[1].f
       const gap=seen.z-enemy.f.z
       if(!enemy.pending&&Math.abs(gap)>.16)ai.depth=Math.sign(gap)
-      if(Math.abs(gap)>(ai.skill?1.9:enemy.hero?.5:.85)){ai.hit=false;ai.skill=false}
+      if(Math.abs(gap)>(ai.skill?swingDepth.ultimate-.3:enemy.hero?boltDepth-.2:swingDepth.sword-.25)){ai.hit=false;ai.skill=false}
     }
     const advance = (i: number, cmd: Input) => {
       const a = this.fighters[i];
