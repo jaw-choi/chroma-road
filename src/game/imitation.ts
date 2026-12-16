@@ -6,6 +6,7 @@ export type Sample = {
   distance: number;
   tick: number;
   travel: number;
+  chain?: number;
 };
 type Counts = Record<Move, number>;
 const zero = (): Counts => ({
@@ -98,4 +99,48 @@ export function preference(
     1.55 * share(s.range[band(distance)]) +
     2 * share(last ? s.after[last] : undefined)
   );
+}
+export const habits = [
+  "3타 완주",
+  "회피 후 공격",
+  "근접 필살기",
+  "패링 선호",
+  "피격 후 후퇴",
+];
+export function analyze(samples: Sample[], retreats: number[] = []) {
+  const rows = habits.map((name) => ({
+    name,
+    total: 0,
+    hits: 0,
+    tick: -1,
+    gap: 0,
+    trained: false,
+  }));
+  function add(index: number, tick: number, success: boolean, gap = 0) {
+    const row = rows[index];
+    row.total++;
+    if (success) {
+      row.hits++;
+      row.tick = tick;
+      row.gap += gap;
+    }
+  }
+  samples.forEach((s, i) => {
+    const n = samples[i + 1],
+      gap = n ? n.tick - s.tick : Infinity;
+    if (s.move === "attack" && s.chain === 2)
+      add(0, s.tick, n?.chain === 3 && gap <= 48, gap);
+    if (s.move === "dash")
+      add(1, s.tick, n?.move === "attack" && gap <= 45, gap);
+    if (s.distance <= 4.05 && (s.move === "attack" || s.move === "skill"))
+      add(2, s.tick, s.move === "skill");
+    if (s.move !== "jump") add(3, s.tick, s.move === "parry");
+  });
+  for (const t of retreats) add(4, Math.abs(t), t >= 0);
+  for (const [i, r] of rows.entries()) {
+    r.trained =
+      r.hits >= 2 && r.hits / r.total >= [0.6, 0.5, 0.25, 0.22, 0.5][i];
+    if (r.hits) r.gap = Math.round(r.gap / r.hits);
+  }
+  return rows;
 }

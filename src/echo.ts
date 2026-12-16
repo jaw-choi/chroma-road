@@ -1,4 +1,4 @@
-﻿import { describe } from "./game/imitation";
+﻿import { describe, habits } from "./game/imitation";
 import {
   Duel,
   CD,
@@ -218,7 +218,7 @@ function pause() {
   panel(
     "pause",
     `<div class="caption">TIME SUSPENDED</div><h2>시간 정지</h2>
- <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>과거의 나는 영웅별 공격 거리와 연계를 익히고 내 움직임에 반응합니다.<br>Q를 세 번 누르면 마지막 공격이 상대를 띄웁니다. 깜빡이는 1초 동안은 무적입니다.<br>맞기 직전 W를 누르면 공격자가 밀려나며 경직되고 마법탄은 반사됩니다.<br>패링이나 완벽 회피 성공 후 다음 공격 피해가 80% 증가합니다.</p>
+ <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>Q를 세 번 누르면 마지막 공격이 상대를 띄웁니다. 깜빡이는 1초 동안은 무적입니다.<br>맞기 직전 W를 누르면 공격자가 밀려나며 경직되고 마법탄은 반사됩니다.<br>패링이나 완벽 회피 성공 후 다음 공격 피해가 80% 증가합니다.</p>
  <p>← → 이동　·　↑ 점프　·　Q 연속 공격　·　W 패링　·　E 회피　·　R 필살기</p>
  <div class="row"><button id="quit">처음으로</button><button id="retry">재도전</button><button class="gold" id="continue">계속하기　Esc</button></div>`,
   );
@@ -700,6 +700,13 @@ function effects(m: Moments) {
   for (const { type, x, n, owner } of m.events) {
     const mine = owner === 1;
     switch (type) {
+      case "cue":
+        pulse("예측 · " + habits[n] + "　/　박자를 바꾸세요");
+        sound(390, 0.22, 190);
+        break;
+      case "bait":
+        pop(x, 2.9, "페인트", "#ffae95");
+        break;
       case "launch":
         pulse(owner ? "3타 · 띄우기!" : "에어본 · 1초 무적");
         sound(215, 0.3, 900, 0.055);
@@ -783,8 +790,23 @@ function effects(m: Moments) {
         fx.spawn("dust_puff", pos(x, 0.4), 1.4, { tint: 0xff6252 });
     }
   }
+  const signal = m.events.find(
+    (e) => e.type === "read" || e.type === "break" || e.type === "perfect",
+  );
+  if (signal) {
+    const msg = m.events.some((e) => e.type === "read")
+      ? "READ　·　습관 간파"
+      : signal.type === "break"
+        ? "BREAK　·　예측 격파"
+        : signal.owner
+          ? "PERFECT　·　정밀 패링"
+          : "상대 정밀 패링";
+    pulse(msg);
+    sound(720, 0.45, 1450);
+    if (mode === "fight") freeze = Math.max(freeze, 0.155);
+    fx.spawn("level_up", pos(signal.x, 1), 3);
+  }
 }
-
 function result() {
   const win = loop.won,
     final = win && loop.round === ROUNDS - 1;
@@ -801,23 +823,21 @@ function result() {
     `<div class="caption">${final ? "ALL DUELS CLEARED" : win ? "VICTORY" : "DEFEAT"}　 /　 ${String(loop.round + 1).padStart(2, "0")}</div>
  <h2>${final ? "서른 번째 결투에서 승리했습니다" : win ? (loop.past ? "과거의 나를 넘어섰습니다" : "이제 자리를 바꿉니다") : reason}</h2>
  <p>${(loop.t / FPS).toFixed(2)}초　·　내 체력 ${loop.hp}　·　상대 체력 ${loop.enemyHP}　·　패링 ${loop.parries}회　·　완벽 회피 ${loop.dodges}회</p>
- <div class="recap"><canvas id="route" width="1080" height="125"></canvas></div>
+ <section class="report"><header>MEMORY　/　행동 분석　　<span>간파당함 ${loop.reads}　 ·　 예측 격파 ${loop.breaks}　 ·　 정밀 패링 ${loop.perfects}</span></header>
+ <div>${loop.analysis.map((r) => `<button data-tick="${r.tick}" ${r.tick < 0 ? "disabled" : ""} class="${r.trained ? "learned" : ""}"><b>${r.name}</b><strong>${r.total ? Math.round((100 * r.hits) / r.total) + "%" : "—"}</strong><i style="--w:${r.total ? (100 * r.hits) / r.total : 0}%"></i><small>${r.hits} / ${r.total}　${r.trained ? "습득" : r.tick >= 0 ? "▶" : "관찰 중"}</small></button>`).join("")}</div>
+ <footer>행동을 누르면 해당 장면을 재생합니다　·　금색은 ${win ? "학습한" : "발견한"} 습관입니다</footer></section>
  <p>${final ? "모든 결투를 다시 볼 수 있습니다." : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 방금 이긴 ${names[loop.hero]}가 상대입니다.<br>익힌 습관　·　${describe(loop.record().style)}　 /　 상대 공격력 +${Math.round((loop.round + 1) * 1.1)}%` : loop.past ? "같은 상대도 내 움직임에 따라 다르게 싸웁니다. 패링 후 반격을 노려보세요." : "Q를 세 번 눌러 상대를 띄우고, 무적이 풀리면 R로 필살기를 사용하세요."}</p>
  <div class="row"><button id="review">▷ 결투 다시 보기</button>${win && !final ? `<button id="redo">기록 다시 쓰기　Enter</button>` : ""}</div>
  ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="next">${regions[Math.floor((loop.round + 1) / 10)]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="sword">1　검사</button><button class="gold" id="mage">2　마녀</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
  <button id="back">처음으로</button>`,
   );
-  const ctx = ($("route") as HTMLCanvasElement).getContext("2d")!;
-  ctx.fillStyle = "#98afc8";
-  ctx.font = "20px Arial";
-  ctx.fillText("L", 8, 29);
-  ctx.fillText("R", 8, 112);
-  loop.history.forEach((m, t) =>
-    m.units.forEach((f, i) => {
-      ctx.fillStyle = i ? "#68f7e5" : "#ff6678";
-      ctx.fillRect(35 + (1030 * t) / loop.t, 60 + f.x * 6, 3, f.hit ? 14 : 4);
-    }),
-  );
+  overlay
+    .querySelectorAll<HTMLButtonElement>("[data-tick]")
+    .forEach(
+      (b) =>
+        (b.onclick = () =>
+          review(loop, Math.max(0, Number(b.dataset.tick) - 45))),
+    );
   if (final) ($("collection") as HTMLSelectElement).selectedIndex = ROUNDS - 1;
   $("review").onclick = () =>
     review(
@@ -840,10 +860,10 @@ function next(i: number) {
   hero = i;
   begin(loop.round + 1);
 }
-function review(battle: Duel) {
+function review(battle: Duel, at = 0) {
   lastBattle = loop;
   loop = battle;
-  frame = 0;
+  frame = at;
   paused = false;
   speed = 1;
   panel("replay");
@@ -872,7 +892,7 @@ function review(battle: Duel) {
     fx.update(10);
     paint(loop.history[frame], frame);
   };
-  paint(loop.history[0], 0);
+  paint(loop.history[frame], frame);
 }
 function endReview() {
   loop = lastBattle;

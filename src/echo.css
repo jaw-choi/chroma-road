@@ -1011,3 +1011,79 @@ kbd {
 #game.replay #track {
   bottom: 4.5cqw;
 }
+.report {
+  width: 62cqw;
+  background: #081729cf;
+  padding: 1.15cqw;
+  border: 1px solid #4e7e98;
+  border-radius: 0.85cqw;
+  text-align: left;
+}
+.report header {
+  color: #93f9ea;
+  font-size: 1.05cqw;
+  font-weight: bold;
+  letter-spacing: 0.045em;
+}
+.report header span {
+  float: right;
+  color: #e9f4ff;
+}
+.report > div {
+  display: flex;
+  gap: 0.5cqw;
+  margin: 0.85cqw 0;
+}
+.report button {
+  flex: 1;
+  padding: 0.7cqw 0.8cqw;
+  border-radius: 0.4cqw;
+  text-align: left;
+  font-size: 1.04cqw;
+  background: #182d43;
+  border: 1px solid #365470;
+  color: #cfe0ef;
+}
+.report button.learned {
+  color: #ffdb88;
+  background: #362e28;
+  border-color: #caa15b;
+}
+.report button:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+.report button:enabled:hover {
+  border-color: white;
+}
+.report strong {
+  display: block;
+  font: bold 1.85cqw Arial;
+  margin-top: 0.45cqw;
+}
+.report i {
+  display: block;
+  margin: 0.45cqw 0;
+  height: 0.24cqw;
+  background: linear-gradient(90deg, currentColor var(--w), #ffffff20 var(--w));
+}
+.report small,
+.report footer {
+  font-size: 0.92cqw;
+  color: #bbcee3;
+}
+#overlay:is(.result, .victory) h2 {
+  font-size: 2.8cqw;
+  margin: 0.7cqw 0;
+}
+#overlay:is(.result, .victory) p {
+  font-size: 1.12cqw;
+  line-height: 1.6;
+  margin: 0.8cqw 0;
+}
+#overlay .next {
+  margin: 1cqw 0 0.6cqw;
+}
+#overlay #back {
+  margin-top: 0.65cqw;
+}

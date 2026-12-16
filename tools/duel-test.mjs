@@ -142,3 +142,30 @@ assert.ok(guard.history.some((m) => m.units[0].stun >= 39));
 console.log(
   "PASS three independent taps, both hero finishers, airborne, invulnerability, wake-up on tick 60 and parry recoil",
 );
+import { analyze, learn } from "../src/game/imitation.ts";
+const actions = [0, 20, 43, 100, 120, 143].map((tick, i) => ({
+  tick,
+  move: "attack",
+  chain: (i % 3) + 1,
+  distance: 2,
+  travel: 0,
+}));
+const memory = analyze(actions);
+assert.equal(memory[0].trained, true);
+assert.equal(memory[0].gap, 23);
+for (const last of [43, 69]) {
+  const d = new Duel(0, 1, {
+    start: -1,
+    opponentStart: 1,
+    hero: 0,
+    style: learn([]),
+    memory,
+  });
+  d.fighters[0].cd = 100;
+  d.fighters[0].parryCD = 33;
+  for (let t = 0; t < 90; t++)
+    d.step({ ...idle, move: t < 9 ? -1 : 0, hit: [0, 20, last].includes(t) });
+  assert.equal(d.reads, Number(last === 43));
+  assert.equal(d.breaks, Number(last === 69));
+}
+console.log("PASS same learned timing, two outcomes: READ / BREAK");

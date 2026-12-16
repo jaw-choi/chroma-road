@@ -89,6 +89,10 @@ try {
 
   await step(2);
   await shot("result");
+  assert.ok(await p.locator(".learned").count());
+  await p.locator(".learned").first().click();
+  assert.ok((await step(0.1)).frame > 6);
+  await k.press("Escape");
   await p.click("#review");
   assert.equal((await step(0.5)).frame, 30);
   await k.press("Space");

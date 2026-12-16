@@ -1,5 +1,6 @@
 ﻿import {
   learn,
+  analyze,
   preference,
   type Move,
   type Sample,
@@ -53,6 +54,7 @@ export type Tape = {
   start: number;
   opponentStart: number;
   style: Style;
+  memory?: ReturnType<typeof analyze>;
 };
 export type Shot = {
   x: number;
@@ -198,6 +200,18 @@ export class Duel {
   dodges = 0;
   combo = 0;
   lastHit = -100;
+  reads = 0;
+  breaks = 0;
+  perfects = 0;
+  retreats: number[] = [];
+  get analysis() {
+    return analyze(this.samples, this.retreats);
+  }
+  private forecast?: { kind: number; at: number };
+  private recover = -1;
+  private lastCue = -1;
+  private baitUntil = -1;
+  private chaseUntil = -1;
   private seed: number;
   private think = 0;
   private direction = 0;
@@ -245,6 +259,7 @@ export class Duel {
     return {
       hero: this.hero,
       style: learn(this.samples, this.previous),
+      memory: this.analysis,
       start: this.start,
       opponentStart: this.opponentStart,
     };
@@ -263,6 +278,7 @@ export class Duel {
     if (owner === 1)
       this.samples.push({
         move,
+        chain: move === "attack" ? a.chain : undefined,
         distance: Math.abs(dx),
         tick: this.t,
         travel: input.move * Math.sign(dx),
@@ -292,6 +308,60 @@ export class Duel {
     const reach = a.hero
       ? Math.min(8.8, Math.max(3.4, s.spacing))
       : Math.min(2.13, Math.max(1.1, s.spacing));
+    // Commit to a defence using the previous win's timing before seeing the follow-up.
+    const memory = this.past?.memory;
+    const cue = this.samples
+      .slice()
+      .reverse()
+      .find((s) => s.tick <= this.t - lag);
+    if (memory && cue && cue.tick > this.lastCue) {
+      this.lastCue = cue.tick;
+      const kind = cue.chain === 2 ? 0 : cue.move === "dash" ? 1 : -1;
+      if (
+        kind >= 0 &&
+        memory[kind].trained &&
+        a.parryCD <= 16 &&
+        !this.forecast
+      ) {
+        const flight = this.hero
+          ? Math.max(0, Math.ceil((d - 0.52) / 0.195) - 1)
+          : 0;
+        this.forecast = {
+          kind,
+          at: cue.tick + memory[kind].gap + (kind === 0 ? 18 : 9) + flight - 5,
+        };
+        this.event("cue", f.x, kind, 0);
+      }
+    }
+    if (
+      memory?.[2].trained &&
+      !this.forecast &&
+      d < 3.8 &&
+      a.parryCD <= 0 &&
+      this.t > this.reacted &&
+      Math.abs((this.history.at(-lag - 2)?.units[1].x ?? seen.x) - f.x) >= 3.8
+    ) {
+      this.forecast = { kind: 2, at: this.t + 10 };
+      this.event("cue", f.x, 2, 0);
+    }
+    if (this.forecast) {
+      if (this.t >= this.forecast.at) {
+        this.forecast = undefined;
+        if (a.parryCD <= 0) {
+          this.recover = this.t + 35;
+          this.reacted = this.t + 45;
+          cmd.parry = true;
+          return cmd;
+        }
+      } else return cmd;
+    }
+    if (this.recover >= this.t) return cmd;
+    if (memory?.[4].trained && this.t < this.chaseUntil) {
+      cmd.move = toward;
+      cmd.hit = d < reach + 0.6;
+      return cmd;
+    }
+    if (this.t < this.baitUntil) return cmd;
     const incoming = this.shots.some(
       (b) =>
         b.owner === 1 &&
@@ -355,6 +425,11 @@ export class Duel {
         a.skill <= 0 &&
         this.random() < Math.min(0.85, 0.21 + 0.29 * weight("skill"));
       if (cast || close) {
+        if (memory?.[3].trained && this.t > this.baitUntil + 70) {
+          this.baitUntil = this.t + 17;
+          this.event("bait", f.x, 0, 0);
+          return neutral();
+        }
         cmd.skill = cast;
         cmd.hit = !cast;
         this.nextAttack =
@@ -563,7 +638,17 @@ export class Duel {
       f = def.f;
     if (f.down > 0) return false;
     if (f.parry) {
-      def.bonus = 105;
+      const precise = def.window >= 10;
+      if (precise) {
+        this.event("perfect", f.x, 0, 1 - owner);
+        if (!owner) this.perfects++;
+      }
+      if (owner && this.recover >= this.t) {
+        this.reads++;
+        this.event("read", f.x, 0, 0);
+        this.recover = -1;
+      }
+      def.bonus = precise ? 135 : 105;
       def.cd = 0;
       def.lock = 0;
       def.window = 0;
@@ -571,7 +656,12 @@ export class Duel {
       if (!owner) this.parries++;
       this.event("parry", f.x, shot ? 1 : 0, 1 - owner);
       if (!source.down)
-        this.push(source, Math.sign(source.f.x - f.x) || -dir, 0.32, 40);
+        this.push(
+          source,
+          Math.sign(source.f.x - f.x) || -dir,
+          0.32,
+          precise ? 52 : 40,
+        );
       if (shot) {
         shot.owner = 1 - owner;
         shot.dir *= -1;
@@ -592,6 +682,14 @@ export class Duel {
       }
       return false;
     }
+    const broken = owner === 1 && this.recover >= this.t;
+    if (broken) {
+      this.recover = -1;
+      this.breaks++;
+      this.event("break", f.x);
+      source.bonus = 85;
+    }
+    if (!owner) this.chaseUntil = this.t + 45;
     const boosted = source.bonus > 0;
     const n = Math.round(base * (owner ? 1 : this.power) * (boosted ? 1.8 : 1));
     source.bonus = 0;
@@ -671,6 +769,16 @@ export class Duel {
   step(input: Input) {
     if (this.done) throw Error("Duel finished");
     this.events = [];
+    const hurt = this.history.at(-24);
+    if (hurt?.events.some((e) => e.type === "hurt")) {
+      const gap = (m: Moments) => Math.abs(m.units[1].x - m.units[0].x);
+      const retreated =
+        gap(this.history.at(-1)!) - gap(hurt) > 1.25 &&
+        this.history
+          .slice(-12)
+          .some((m) => m.units[1].dash || /run/.test(m.units[1].pose));
+      this.retreats.push((this.t - 24) * (retreated ? 1 : -1));
+    }
     this.observed = this.observed.filter((t) => this.t - t < 120);
     const ai = this.past ? this.decide() : neutral();
     const past = this.move(0, ai),
