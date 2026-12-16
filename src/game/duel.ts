@@ -33,6 +33,7 @@ const strikes = [
 export type Input = {
   move: number;
   depth?:number;
+  sprint?: boolean;
   jump: boolean;
   dash: boolean;
   hit: boolean;
@@ -41,7 +42,7 @@ export type Input = {
   time?: boolean;
 };
 export type Frame = {
-  z:number; yaw?:number; air?:"slam"|"dive";
+  z:number; yaw?:number; air?:"slam"|"dive"; sprint?: boolean;
   x: number;
   y: number;
   dir: number;
@@ -164,6 +165,7 @@ class Fighter {
   }
 }
 // Shared combat and telegraph bounds, measured against the opponent's chest.
+export const SPRINT_SPEED=.165;
 export const DEPTH=2.55, boltDepth=.95, slamReach=2.3,slamDepth=1.9;
 // Half-depth of each melee hit box: wide enough that a near-aligned swing connects.
 export const swingDepth={sword:1.25,finisher:1.6,peru:1.2,ultimate:2.5};
@@ -505,7 +507,7 @@ export class Duel {
       other = this.fighters[1 - owner].f;
     const f = {
       ...a.f,
-      travelDir: 0,yaw:undefined as number|undefined,air:undefined as Frame["air"],
+      travelDir: 0,sprint:false,yaw:undefined as number|undefined,air:undefined as Frame["air"],
       hit: 0 as 0 | 1 | 2,
       guard: false,
       dash: false,
@@ -650,7 +652,9 @@ export class Duel {
       return f;
     }
     const dz=input.depth??0
-    const speed=(a.pending?.062:.098)/Math.max(1,Math.hypot(input.move,dz))
+    // Double-tapped ← / → keeps a run going while the key is held.
+    f.sprint=!!(input.sprint&&input.move&&!a.pending&&a.lock<=0)
+    const speed=(a.pending?.062:f.sprint?SPRINT_SPEED:.098)/Math.max(1,Math.hypot(input.move,dz))
     f.x=clamp(f.x+input.move*speed);f.z=boundZ(f.z+dz*speed)
 
     if (a.lock <= 0) f.dir = input.move || face;
@@ -950,7 +954,7 @@ export class Duel {
           const start = prev.travelDir ? (prev.stride ?? 0) : 0;
           const dir = Math.sign(dx) * f.dir||1;
           if(dz&&!f.air&&!a.pending&&a.lock<=0)f.yaw=Math.atan2(dx,dz)
-          const cycle = start + (dir * dist) / (f.dash ? 3.64 : 2.32);
+          const cycle = start + (dir * dist) / (f.dash || f.sprint ? 3.64 : 2.32);
           f.stride = cycle - Math.floor(cycle);
           f.travelDir = dir;
           if (Math.floor(start * 2) !== Math.floor(cycle * 2) && !f.dash)

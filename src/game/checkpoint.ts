@@ -9,11 +9,11 @@ export function encode(input: Input) {
   keys.forEach((k, i) => {
     if (input[k]) value |= 4 << i;
   });
-  return value | (((input.depth??0)+1)<<8);
+  return value | (((input.depth??0)+1)<<8) | (input.sprint ? 1 << 10 : 0);
 }
 export function decode(value: number): Input {
   const cmd: Input = {
-    move: (value & 3) - 1,depth:(value>>8)-1,
+    move: (value & 3) - 1,depth:((value>>8)&3)-1,sprint:Boolean(value&(1<<10)),
     hit: false,
     dash: false,
     skill: false,
@@ -110,7 +110,7 @@ export function restore(records: SavedWin[]) {
     const raw=atob(r.inputs)
     for(let i=0;i<raw.length;i+=duel.classic?1:2){
       const high=duel.classic?1:raw.charCodeAt(i+1)
-      if(![0,1,2].includes(high))throw Error("Invalid depth")
+      if(![0,1,2].includes(high&3)||high>6)throw Error("Invalid depth")
       duel.step(decode(raw.charCodeAt(i)|(high<<8)))
     }
     if (!duel.won || duel.hp !== r.hp) throw Error("Replay mismatch");

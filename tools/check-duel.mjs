@@ -28,7 +28,7 @@ try {
   await shot("home");
   await k.press("Enter");
   const first = await step(119 / 60);
-  await k.press("w");
+  await k.press("c");
   const block = await step(4 / 60);
   assert.ok(block.units[1].parry);
   await shot("check");
@@ -60,14 +60,14 @@ try {
   await shot("sprint");
   await step(71 / 60);
   await k.up("ArrowRight");
-  await k.press("q");
+  await k.press("x");
   const q1 = await step(7 / 60);
   assert.equal(q1.units[1].chain, 1);
   assert.ok(q1.cooldown > 0);
   await shot("range");
-  await k.press("q");
+  await k.press("x");
   await step(7 / 60);
-  await k.press("q");
+  await k.press("x");
   const q2 = await step(12 / 60);
   assert.equal(q2.units[1].pose, "sword_b");
   const q3 = await step(28 / 60);
@@ -85,10 +85,10 @@ try {
   await shot("down");
   assert.notEqual(up.opacities[0], blink.opacities[0]);
   assert.equal((await step(20 / 60)).units[0].down, 0);
-  await k.press("e");
+  await k.press("z");
   assert.ok((await step(1 / 60)).units[1].dash);
   await step(0.3);
-  await k.press("r");
+  await k.press("s");
   assert.ok((await step(0.1)).units[1].ultimate);
   await shot("ultimate");
   await step(1.5);
@@ -97,9 +97,17 @@ try {
   const deep = await step(0.4);
   await k.up("ArrowDown");
   assert.ok(deep.units[1].z > z0 + 0.5, "↓ moves toward the camera");
-  await k.press("a");
+  const walkX = (await step(0)).units[1].x;
+  await k.press("ArrowLeft");
+  await k.down("ArrowLeft");
+  const run = await step(0.3);
+  await k.up("ArrowLeft");
+  assert.ok(run.units[1].sprint, "double-tap ← runs");
+  assert.ok(walkX - run.units[1].x > 0.098 * 18 * 1.4, "running is faster than walking");
+  await step(0.2);
+  await k.press("Space");
   assert.ok((await step(0.15)).units[1].y > 0);
-  await k.press("q");
+  await k.press("x");
   const slam = await step(3 / 60);
   assert.equal(slam.units[1].air, "slam");
   await step(0.4);
@@ -111,7 +119,7 @@ try {
   assert.deepEqual((await step(0)).visibleGear, ["weapon_staff"]);
   let win;
   for (let i = 0; i < 45; i++) {
-    await k.press("q");
+    await k.press("x");
     win = await step(0.3);
     if (win.mode !== "fight") break;
   }
@@ -156,7 +164,7 @@ try {
   assert.equal(second.start, first.opponentStart);
   assert.equal(second.opponentStart, first.start);
   await shot("duel");
-  await k.press("Space");
+  await k.press("d");
   await step(0.1);
   assert.match(await p.innerText("#tip"), /상대 시간 정지/);
   await shot("time");
@@ -166,7 +174,7 @@ try {
   await shot("loss");
   await k.press("Enter");
   await k.down("ArrowLeft");
-  await k.press("q");
+  await k.press("x");
   const retry = await step(1.35);
   assert.equal(retry.round, 1);
   assert.ok(retry.x < second.x);
@@ -174,11 +182,11 @@ try {
   await p.evaluate(() => window.testLoop.finalFixture());
   await step(2.8);
   await shot("assist");
-  await k.press("r");
+  await k.press("s");
   let end = await step(0.65);
   if (end.mode === "fight") {
     for (let i = 0; i < 24 && end.mode === "fight"; i++) {
-      await k.press("q");
+      await k.press("x");
       end = await step(0.3);
     }
   }

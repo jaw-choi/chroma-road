@@ -71,7 +71,7 @@ export class DuelMotion {
             (1 - (1 - recovery) ** 1.6);
     if (running && !f.travelDir)
       sample(f.pose === "run" ? "idle" : "witch_idle_stand", 0);
-    else if (running) sample("run", ((cycle + 0.32) % 1) * 0.7);
+    else if (running) sample("run", ((cycle + 0.32) % 1) * (f.sprint ? 1 : 0.7));
     else sample(f.pose, striking ? strikeTime : f.phase);
     if (!this.hips || !this.spine || (!running && !striking)) return;
     for (const b of this.original) {
@@ -95,20 +95,22 @@ export class DuelMotion {
     }
     if (!moving) return;
     const dash = f.dash,
+      sprint = !!f.sprint,
+      stride = dash || sprint ? 3.64 : 2.32,
       dir = f.travelDir!;
     const lift = 0.5 - 0.5 * Math.cos((cycle - 0.08) * tau * 2);
     this.hips.position.y =
-      (dash ? 0.515 : 0.583) + lift * (dash ? 0.075 : 0.084);
+      (dash ? 0.515 : sprint ? 0.55 : 0.583) + lift * (dash ? 0.075 : sprint ? 0.1 : 0.084);
     this.hips.position.z *= 0.38;
-    this.spine.rotateX(dash ? 0.42 : running ? 0.21 : 0.075);
+    this.spine.rotateX(dash ? 0.42 : sprint ? 0.34 : running ? 0.21 : 0.075);
     // Two-link sagittal IK. The contact foot travels backwards in local
     // space by exactly the character's world travel during stance.
     this.legs.forEach(({ thigh, shin, foot }, i) => {
       const p = (cycle + i * 0.5) % 1;
       const stance = 0.18;
       const s = clamp((p - stance) / (1 - stance), 0, 1);
-      const reach = (stance * 2.32) / 2;
-      let z = reach - 2.32 * p,
+      const reach = (stance * stride) / 2;
+      let z = reach - stride * p,
         y = 0.061;
       if (p > stance) {
         const swing = clamp((s - 0.18) / 0.65, 0, 1);
