@@ -9,6 +9,13 @@
 export const FPS = 60,
   LENGTH = 36 * FPS,
   ROUNDS = 30;
+export const powers = ["되감기", "잔상", "시간 정지", "미래시"];
+export const details = [
+  "2초 전의 위치와 체력으로 복귀",
+  "직전 공격을 0.4초 뒤 다시 발동",
+  "상대와 상대 탄환을 0.7초간 정지",
+  "5초간 상대의 공격을 0.4초 앞서 확인",
+];
 export const limits = [270, 225, 260];
 export const CD = { q: [20, 23, 46], parry: 54, dash: 99, skill: 360 };
 export const DOWN = FPS;
@@ -31,6 +38,7 @@ export type Input = {
   hit: boolean;
   skill: boolean;
   parry?: boolean;
+  time?: boolean;
 };
 export type Frame = {
   x: number;
@@ -54,6 +62,7 @@ export type Tape = {
   start: number;
   opponentStart: number;
   style: Style;
+  ability?: number;
   memory?: ReturnType<typeof analyze>;
 };
 export type Shot = {
@@ -68,6 +77,10 @@ export type Shot = {
 export type Event = { type: string; x: number; n: number; owner: number };
 export type Moments = {
   units: Frame[];
+  spent: boolean[];
+  frozen: number[];
+  foresight: number[];
+  ghosts: (Frame | null)[];
   shots: Shot[];
   events: Event[];
   hp: number;
@@ -200,6 +213,15 @@ export class Duel {
   dodges = 0;
   combo = 0;
   lastHit = -100;
+  ability = 0;
+  spent = [false, false];
+  frozen = [0, 0];
+  sight = [0, 0];
+  copies: (Frame | null)[] = [null, null];
+  echoDelay = [0, 0];
+  get abilities() {
+    return [this.past?.ability ?? 0, this.ability];
+  }
   reads = 0;
   breaks = 0;
   perfects = 0;
@@ -260,6 +282,7 @@ export class Duel {
       hero: this.hero,
       style: learn(this.samples, this.previous),
       memory: this.analysis,
+      ability: this.ability,
       start: this.start,
       opponentStart: this.opponentStart,
     };
@@ -290,6 +313,17 @@ export class Duel {
       a = this.fighters[0],
       f = a.f,
       cmd = neutral();
+    if (!this.spent[0] && this.t > 125) {
+      const power = this.abilities[0],
+        past = this.history.at(-120)!;
+      cmd.time =
+        power === 0
+          ? past.enemyHP - this.enemyHP >= 30
+          : power === 1
+            ? !!this.history.at(-2)?.units[0].hit
+            : Math.abs(f.x - this.fighters[1].f.x) < 4.1;
+      if (cmd.time) return cmd;
+    }
     if (a.down > 0 || a.stun > 0 || a.window > 0 || a.dash >= 87) return cmd;
     const lag = Math.max(5, 11 - this.region * 2);
     const seen =
@@ -475,6 +509,11 @@ export class Duel {
     };
     const face = Math.sign(other.x - f.x) || f.dir;
     f.x = clamp(f.x + a.vx);
+    if (Math.abs(f.x) === 7.5 && f.x * a.vx > 1.5 && a.stun > 0) {
+      this.event("wall", f.x, 0, owner);
+      a.stun += 12;
+      a.vx *= -0.38;
+    }
     a.vx *= 0.82;
     if (Math.abs(a.vx) < 0.004) a.vx = 0;
     if (a.down > 0) {
@@ -590,6 +629,7 @@ export class Duel {
       f.phase = 0;
       a.pending =
         (special ? 25 : [0, 10, 13, 19][a.chain]) + (owner === 0 ? 4 : 0);
+      if (this.sight[1 - owner] > 0) a.pending += 24;
       a.speed = (strike.impact * FPS) / a.pending;
       a.attackTotal = a.cd = a.lock = special ? 41 : CD.q[a.chain - 1];
       if (special) a.skill = CD.skill;
@@ -720,8 +760,9 @@ export class Duel {
     if (heavy) this.event("heavy", f.x, n, owner);
     return false;
   }
-  private attack(owner: number) {
-    const { f, hero } = this.fighters[owner],
+  private attack(owner: number, echo?: Frame) {
+    const { hero } = this.fighters[owner],
+      f = echo ?? this.fighters[owner].f,
       target = this.fighters[1 - owner].f;
     if (!f.hit) return;
     const dx = (target.x - f.x) * f.dir,
@@ -766,6 +807,30 @@ export class Duel {
         );
     }
   }
+  private cast(owner: number) {
+    const a = this.fighters[owner],
+      kind = this.abilities[owner];
+    if (this.spent[owner] || this.frozen[owner] > 0 || a.down || a.stun) return;
+    if (kind === 0) {
+      const back = this.history.at(-120);
+      if (!back) return;
+      if (owner) this.hp = back.hp;
+      else this.enemyHP = back.enemyHP;
+      a.f = { ...a.f, x: back.units[owner].x, y: back.units[owner].y };
+      a.vx = a.vy = a.pending = a.lock = a.buffered = a.chain = 0;
+    } else if (kind === 1) {
+      const strike = this.history
+        .slice()
+        .reverse()
+        .find((m) => m.units[owner].hit);
+      if (!strike) return;
+      this.copies[owner] = { ...strike.units[owner] };
+      this.echoDelay[owner] = 24;
+    } else if (kind === 2) this.frozen[1 - owner] = 42;
+    else this.sight[owner] = 300;
+    this.spent[owner] = true;
+    this.event("time", a.f.x, kind, owner);
+  }
   step(input: Input) {
     if (this.done) throw Error("Duel finished");
     this.events = [];
@@ -780,16 +845,37 @@ export class Duel {
       this.retreats.push((this.t - 24) * (retreated ? 1 : -1));
     }
     this.observed = this.observed.filter((t) => this.t - t < 120);
-    const ai = this.past ? this.decide() : neutral();
-    const past = this.move(0, ai),
-      now = this.move(1, input);
+    const ai = this.past && !this.frozen[0] ? this.decide() : neutral();
+    if (input.time) this.cast(1);
+    if (ai.time) this.cast(0);
+    const advance = (i: number, cmd: Input) => {
+      const a = this.fighters[i];
+      if (this.frozen[i] > 0)
+        return (a.f = { ...a.f, hit: 0, parry: false, guard: false });
+      return this.move(i, cmd);
+    };
+    const past = advance(0, ai),
+      now = advance(1, input);
     past.wind = this.fighters[0].pending;
     now.wind = this.fighters[1].pending;
     if (now.hit) this.observed.push(this.t);
     this.frames.push(now);
-    this.attack(0);
-    this.attack(1);
+    if (past.hit === 2 && now.hit === 2 && Math.abs(past.x - now.x) < 4.05) {
+      this.event("clash", (past.x + now.x) / 2);
+      this.push(this.fighters[0], -past.dir, 0.34, 18);
+      this.push(this.fighters[1], -now.dir, 0.34, 18);
+    } else {
+      this.attack(0);
+      this.attack(1);
+    }
+    for (const i of [0, 1]) {
+      if (!this.frozen[i] && this.copies[i] && --this.echoDelay[i] === 0) {
+        this.attack(i, this.copies[i]!);
+        this.copies[i] = null;
+      }
+    }
     this.shots = this.shots.filter((b) => {
+      if (this.frozen[b.owner]) return true;
       b.x += b.dir * (b.owner === 0 && !this.past ? 0.115 : 0.195);
       const foe = b.owner ? past : now;
       if (
@@ -808,6 +894,10 @@ export class Duel {
     const [enemy, me] = this.fighters;
     const m: Moments = {
       units: [past, now],
+      ghosts: this.copies.slice(),
+      spent: this.spent.slice(),
+      frozen: this.frozen.slice(),
+      foresight: this.sight.slice(),
       shots: this.shots.map((b) => ({ ...b })),
       events: this.events,
       hp: this.hp,
@@ -824,6 +914,10 @@ export class Duel {
       parries: this.parries,
       combo: this.combo,
     };
+    for (const i of [0, 1]) {
+      if (this.frozen[i]) this.frozen[i]--;
+      if (this.sight[i]) this.sight[i]--;
+    }
     this.history.push(m);
     this.t++;
     return m;

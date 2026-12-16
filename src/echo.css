@@ -1087,3 +1087,37 @@ kbd {
 #overlay #back {
   margin-top: 0.65cqw;
 }
+.powerPick {
+  display: flex;
+  gap: 0.45cqw;
+  margin: 0.9cqw 0 0.5cqw;
+}
+.powerPick button {
+  font-size: 1cqw;
+  padding: 0.48cqw 1.25cqw;
+  color: #d4ccff;
+  border-color: #685e91;
+  background: #1c2542;
+}
+.powerPick .active {
+  color: #1b1833;
+  background: #d1c3ff;
+  border-color: white;
+}
+#explain {
+  color: #d4ccff;
+  font-size: 1cqw;
+}
+#timeSlot {
+  background: #372957;
+  min-width: 15cqw;
+}
+#timeSlot.spent {
+  opacity: 0.54;
+}
+#timeSlot.spent i {
+  width: 0;
+}
+#overlay.result .next {
+  margin: 0.55cqw 0;
+}

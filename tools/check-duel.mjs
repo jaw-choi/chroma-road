@@ -98,11 +98,16 @@ try {
   await k.press("Space");
   assert.equal((await step(1)).frame, 30);
   await k.press("Escape");
+  await p.click('[data-power="2"]');
   await p.click("#sword");
   const second = await step(1.35);
   assert.equal(second.start, first.opponentStart);
   assert.equal(second.opponentStart, first.start);
   await shot("duel");
+  await k.press("Space");
+  await step(0.1);
+  assert.match(await p.innerText("#tip"), /상대 시간 정지/);
+  await shot("time");
   const loss = await step(36);
   assert.ok(!loss.won);
   assert.equal(loss.mode, "result");
