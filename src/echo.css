@@ -1121,3 +1121,78 @@ kbd {
 #overlay.result .next {
   margin: 0.55cqw 0;
 }
+.duelBar .bar {
+  position: relative;
+  height: 0.86cqw;
+}
+.duelBar .bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--life);
+  background: #ffe6bb;
+  transition: width 0.36s ease-out 0.15s;
+}
+.duelBar .bar div {
+  position: relative;
+  transition: none;
+}
+.duelBar .bar:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 calc(10% - 1px),
+    #07132388 calc(10% - 1px) 10%
+  );
+}
+.duelBar .critical {
+  box-shadow:
+    0 0 0 0.1cqw #ffbc8c,
+    0 0 0.8cqw #ff594971;
+}
+#timer.urgent {
+  color: #ff8479;
+  text-shadow: 0 0 0.7cqw #ff493a99;
+}
+#game.replay .bar i,
+#game.rewind .bar i {
+  transition: none;
+}
+#game.replay #timer {
+  font-size: 1.4cqw;
+}
+#game.replay #track {
+  bottom: 5.2cqw;
+  touch-action: none;
+  cursor: ew-resize;
+}
+#replayNav {
+  position: absolute;
+  bottom: 1.1cqw;
+  left: 4%;
+  width: 92%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 1.06cqw;
+  font-weight: bold;
+  text-shadow: 0 0.15cqw 0.28cqw #000;
+  pointer-events: auto;
+}
+#moments {
+  background: #0b1a30;
+  color: #98fbea;
+  border: 0.1cqw solid #518c9f;
+  border-radius: 0.4cqw;
+  font: inherit;
+  padding: 0.55cqw 1cqw;
+}
+#game.replay #world {
+  filter: contrast(1.04);
+}
+@media (prefers-reduced-motion: reduce) {
+  .duelBar .bar i {
+    transition: none;
+  }
+}

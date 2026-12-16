@@ -389,8 +389,8 @@ function begin(round: number) {
 }
 function buildHUD() {
   const right = loop.start > 0;
-  hud.innerHTML = `<canvas id="ranges" width="1920" height="1080"></canvas><div class="duelBar live ${right ? "right" : ""}"><strong>나　/　${names[loop.hero]}</strong><span id="health"></span><div class="bar"><div id="hp"></div></div></div>
- <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><div id="enemyHP"></div></div></div>
+  hud.innerHTML = `<canvas id="ranges" width="1920" height="1080"></canvas><div class="duelBar live ${right ? "right" : ""}"><strong>나　/　${names[loop.hero]}</strong><span id="health"></span><div class="bar"><i></i><div id="hp"></div></div></div>
+ <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><i></i><div id="enemyHP"></div></div></div>
  <div class="wave"><em>${chapters[chapter(loop.round)]}　 ·　 ${loop.round + 1} / ${ROUNDS}</em><span id="timer"></span></div>
  <div class="tip" id="tip"></div><div id="flash"></div><div id="combo"></div>
  <div class="skills"><div class="walk"><kbd>←</kbd><kbd>→</kbd> 이동　<kbd>↑</kbd> 점프</div>
@@ -411,6 +411,9 @@ function buildHUD() {
   drawTimeline();
 }
 let painted = 0;
+const span = () => (mode === "replay" ? Math.max(1, loop.t - 1) : LENGTH);
+const clockText = (t: number) => (t / FPS).toFixed(2) + "초";
+
 function drawTimeline() {
   const canvas = $("lanes") as HTMLCanvasElement,
     ctx = canvas.getContext("2d")!;
@@ -435,7 +438,7 @@ function mark(
   h: number,
   i: number,
 ) {
-  const x = (t * 1600) / LENGTH,
+  const x = (t * 1599) / span(),
     top = i * h;
   if (f.parry) {
     ctx.fillStyle = "#ffcf56";
@@ -458,7 +461,25 @@ function display(m: Moments, t: number) {
   $("hp").style.width = (m.hp / limits[loop.hero]) * 100 + "%";
   $("enemyHealth").textContent = m.enemyHP + " / " + loop.maxEnemy;
   $("enemyHP").style.width = (m.enemyHP / loop.maxEnemy) * 100 + "%";
-  $("timer").textContent = ((LENGTH - t - 1) / FPS).toFixed(1) + "s";
+  for (const id of ["hp", "enemyHP"]) {
+    const fill = $(id),
+      bar = fill.parentElement!;
+    bar.style.setProperty("--life", fill.style.width);
+    bar.classList.toggle("critical", parseFloat(fill.style.width) <= 25);
+  }
+  const left = LENGTH - t - 1;
+  $("timer").textContent =
+    mode === "replay"
+      ? clockText(t) + " / " + clockText(loop.t - 1)
+      : (Math.ceil(left / 6) / 10).toFixed(1) + "s";
+  $("timer").classList.toggle("urgent", mode === "fight" && left <= 300);
+  const remaining = m.units[1].down;
+  if (mode === "fight" && remaining > 0)
+    $("combo").textContent =
+      "기상 " + (Math.ceil(remaining / 6) / 10).toFixed(1) + "초";
+  $("timeSlot").title = details[loop.ability];
+  if (mode === "replay") $("track").setAttribute("aria-valuenow", String(t));
+
   const f = m.units[1];
   function cooldown(id: string, ticks: number, total: number, ready: string) {
     const slot = $(id + "Slot");
@@ -510,7 +531,8 @@ function display(m: Moments, t: number) {
           : t < 340
             ? "공격이 닿기 직전 W로 패링하세요"
             : "";
-  if (loop.past && t < 130) tip.textContent = chapterTips[chapter(loop.round)];
+  if (!m.bonus && loop.past && t < 130)
+    tip.textContent = chapterTips[chapter(loop.round)];
   if (m.frozen.some(Boolean))
     tip.textContent =
       (m.frozen[1] ? "내 시간 정지" : "상대 시간 정지") +
@@ -526,9 +548,12 @@ function display(m: Moments, t: number) {
           (m.wind / 60).toFixed(2) +
           "초"
         : "다음 공격을 감지하는 중");
-  else if (!loop.past && t >= 120 && t < 255)
+  else if (!m.bonus && !m.spent[1] && !loop.past && t >= 120 && t < 255)
     tip.textContent =
       "Space · 되감기　/　2초 전 위치와 체력으로 한 번 복귀합니다";
+  if (!m.frozen.some(Boolean) && !m.foresight[1] && m.bonus > 0)
+    tip.textContent =
+      "반격 ×1.8　·　" + (Math.ceil(m.bonus / 6) / 10).toFixed(1) + "초";
   tip.hidden = !tip.textContent || mode !== "fight";
   const canvas = $("lanes") as HTMLCanvasElement,
     ctx = canvas.getContext("2d")!;
@@ -540,7 +565,7 @@ function display(m: Moments, t: number) {
     ctx.fillStyle = "#65fff0";
     mark(ctx, painted, loop.frames[painted], 26, loop.past ? 1 : 0);
   }
-  $("needle").style.left = (100 * t) / LENGTH + "%";
+  $("needle").style.left = (100 * t) / span() + "%";
 }
 
 // Project the same bounds used by contact checks onto the fighting lane.
@@ -597,6 +622,29 @@ function drawRanges(m: Moments) {
     }
     ctx.restore();
   }
+  function trajectory(f: Frame, hero: number, color: string) {
+    const end = f.x + f.dir * (hero === 2 ? 13.225 : 14.625);
+    const [x, y] = project(f.x, f.y + 1),
+      [to] = project(end, f.y + 1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.83;
+    ctx.setLineDash([10, 12]);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(to, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (let px = x + f.dir * 65; (to - px) * f.dir > 0; px += f.dir * 135) {
+      ctx.beginPath();
+      ctx.moveTo(px - 9 * f.dir, y - 8);
+      ctx.lineTo(px, y);
+      ctx.lineTo(px - 9 * f.dir, y + 8);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   m.units.forEach((f, i) => {
     if (f.down || (!f.wind && !f.hit)) return;
     const hero = i ? loop.hero : loop.enemyHero;
@@ -604,14 +652,7 @@ function drawRanges(m: Moments) {
     const ranged =
       (hero === 1 && !f.ultimate) ||
       (hero === 2 && (m.units[1].x - f.x) * f.dir >= 2.3);
-    if (ranged) {
-      box.high = f.y + 1 + shotHeight;
-      box.low = f.y + 1 - shotHeight;
-      box.left =
-        f.dir > 0 ? f.x : Math.max(-8.7, f.x - (hero === 2 ? 13.225 : 14.625));
-      box.right =
-        f.dir < 0 ? f.x : Math.min(8.7, f.x + (hero === 2 ? 13.225 : 14.625));
-    }
+    if (ranged) return trajectory(f, hero, i ? "#79fff2" : "#ff9599");
     outline(
       box,
       i ? (f.chain === 3 ? "#ffe06c" : "#59fff1") : "#ff6269",
@@ -619,7 +660,10 @@ function drawRanges(m: Moments) {
     );
   });
   if (m.assist && loop.partner)
-    outline(zone(m.assist, loop.partner.hero), "#e8a4ff", m.assist.wind < 6);
+    if (loop.partner.hero === 1 && !m.assist.ultimate)
+      trajectory(m.assist, 1, "#e8a4ff");
+    else
+      outline(zone(m.assist, loop.partner.hero), "#e8a4ff", m.assist.wind < 6);
   for (const b of m.shots)
     outline(
       {
@@ -996,6 +1040,28 @@ function next(i: number) {
   hero = i;
   begin(loop.round + 1);
 }
+function seek(t: number) {
+  paused = true;
+  acc = 0;
+  frame = Math.max(0, Math.min(loop.t - 1, t));
+  $("play").textContent = "▶";
+  fx.update(10);
+  labels.querySelectorAll(".pop,.impact").forEach((el) => el.remove());
+  $("flash")
+    .getAnimations()
+    .forEach((a) => a.cancel());
+  paint(loop.history[frame], frame);
+}
+const highlights: Record<string, string> = {
+  read: "간파",
+  break: "예측 격파",
+  perfect: "정밀 패링",
+  parry: "패링",
+  time: "시간 능력",
+  launch: "띄우기",
+  clash: "필살기 충돌",
+  awaken: "각성",
+};
 function review(battle: Duel, at = 0) {
   lastBattle = loop;
   loop = battle;
@@ -1008,6 +1074,7 @@ function review(battle: Duel, at = 0) {
   controls.innerHTML =
     '<button id="play">Ⅱ</button><button id="speed">1×</button><button id="close">종료　Esc</button>';
   $("play").onclick = () => {
+    if (paused && frame === loop.t - 1) seek(0);
     paused = !paused;
     $("play").textContent = paused ? "▶" : "Ⅱ";
   };
@@ -1016,18 +1083,52 @@ function review(battle: Duel, at = 0) {
     $("speed").textContent = speed + "×";
   };
   $("close").onclick = endReview;
-  $("track").onclick = (e) => {
-    const b = $("lanes").getBoundingClientRect();
-    frame = Math.max(
-      0,
-      Math.min(
-        loop.t - 1,
-        Math.round(((e.clientX - b.left) / b.width) * LENGTH),
-      ),
-    );
-    fx.update(10);
-    paint(loop.history[frame], frame);
+  const track = $("track");
+  track.setAttribute("role", "slider");
+  track.setAttribute("aria-label", "결투 재생 위치");
+  track.setAttribute("aria-valuemin", "0");
+  track.setAttribute("aria-valuemax", String(loop.t - 1));
+  track.tabIndex = 0;
+  const scrub = (event: PointerEvent) => {
+    const rect = $("lanes").getBoundingClientRect();
+    seek(Math.round(((event.clientX - rect.left) / rect.width) * span()));
   };
+  track.onpointerdown = (event) => {
+    track.setPointerCapture(event.pointerId);
+    scrub(event);
+  };
+  track.onpointermove = (event) => {
+    if (track.hasPointerCapture(event.pointerId)) scrub(event);
+  };
+  const list = document.createElement("select");
+  list.id = "moments";
+  list.setAttribute("aria-label", "주요 장면");
+  list.add(new Option("주요 장면으로 이동", ""));
+  loop.history.forEach((m, t) => {
+    const type = Object.keys(highlights).find((k) =>
+      m.events.some((e) => e.type === k),
+    );
+    if (type || t === loop.t - 1)
+      list.add(
+        new Option(
+          clockText(t) +
+            "  ·  " +
+            (t === loop.t - 1 ? "마지막 순간" : highlights[type!]),
+          String(t),
+        ),
+      );
+  });
+  list.onchange = () => {
+    if (list.value !== "") seek(Math.max(0, Number(list.value) - 24));
+    list.blur();
+    list.selectedIndex = 0;
+  };
+  const nav = document.createElement("div");
+  nav.id = "replayNav";
+  nav.innerHTML =
+    "<span>← → 1초 이동　 ·　 Shift + ← → 한 프레임　 ·　 Space 재생 / 정지</span>";
+  nav.append(list);
+  hud.append(nav);
   paint(loop.history[frame], frame);
 }
 function endReview() {
@@ -1055,6 +1156,7 @@ function input(): Input {
 }
 window.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.target instanceof HTMLSelectElement && e.code !== "Escape") return;
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "Space"].includes(e.code))
     e.preventDefault();
   const i = e.key === "1" ? 0 : e.key === "2" ? 1 : -1;
@@ -1067,7 +1169,15 @@ window.addEventListener("keydown", (e) => {
     }
   } else if (mode === "replay") {
     if (e.code === "Escape") endReview();
-    else if (e.code === "Space") $("play").click();
+    else if (e.target !== $("moments")) {
+      if (e.code === "Space") $("play").click();
+      if (e.code === "ArrowLeft" || e.code === "ArrowRight")
+        seek(
+          frame + (e.code === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : FPS),
+        );
+      if (e.code === "Home") seek(0);
+      if (e.code === "End") seek(loop.t - 1);
+    }
   } else if (e.code === "Escape") pause();
   else if (mode === "result") {
     if (e.code === "Enter") {
@@ -1148,7 +1258,7 @@ function advance(dt: number, draw = true) {
     while (acc >= 1) {
       acc--;
       if (++frame >= loop.t) {
-        endReview();
+        seek(loop.t - 1);
         return;
       }
       if (draw) effects(loop.history[frame]);

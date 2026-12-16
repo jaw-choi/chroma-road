@@ -97,6 +97,17 @@ try {
   assert.equal((await step(0.5)).frame, 30);
   await k.press("Space");
   assert.equal((await step(1)).frame, 30);
+  await k.press("ArrowRight");
+  assert.equal((await step(0)).frame, 90);
+  await k.press("Shift+ArrowLeft");
+  assert.equal((await step(0)).frame, 89);
+  await k.press("End");
+  assert.equal((await step(0)).frame, win.t - 1);
+  const track = await p.locator("#track").boundingBox();
+  await p.mouse.click(track.x + track.width / 2, track.y + track.height / 2);
+  assert.ok(Math.abs((await step(0)).frame - win.t / 2) < 2);
+  await p.selectOption("#moments", { index: 1 });
+  await shot("replay");
   await k.press("Escape");
   await p.click('[data-power="2"]');
   await p.click("#sword");
