@@ -262,3 +262,22 @@ assert.equal(legacy.record().ability, 0);
 assert.equal(createDuel([legacy], 0, 1, 0, 1).abilities[0], 0);
 assert.throws(() => parseSave(JSON.stringify([{ ...old, version: 2 }])));
 assert.throws(() => createDuel([], 0, 3, 0, 0));
+for (const hero of [0, 1]) {
+  const d = new Duel(hero, 0);
+  for (let t = 0; t < 22; t++) d.step({ ...idle, move: 1 });
+  assert.equal(
+    d.history.filter((m) => m.events.some((e) => e.type === "step")).length,
+    1,
+  );
+  const stopped = d.step(idle).units[1];
+  assert.equal(stopped.travelDir, 0);
+  const attack = d.step({ ...idle, hit: true, move: 1 }).units[1];
+  assert.equal(attack.travelDir, 1);
+  for (let i = 0; i < 9; i++) d.step({ ...idle, move: 1 });
+  const hit = d.frames.at(-1);
+  assert.ok(hit.hit);
+  assert.ok(Math.abs(hit.impactTime - hit.phase) < 0.001);
+}
+console.log(
+  "PASS distance-driven run, moving strikes and impact sync for both heroes",
+);

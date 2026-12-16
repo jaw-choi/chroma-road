@@ -715,7 +715,7 @@ function paint(m: Moments, t: number) {
       z = i ? 0.26 : -0.14;
     a.c.root.position.copy(pos(f.x, f.y, z));
     a.c.root.rotation.y = (f.dir * Math.PI) / 2;
-    a.c.sample(f.pose, f.phase);
+    a.c.sampleDuel(f);
     const fade =
       f.down > 0 && (reduced.matches || Math.floor(f.down / 7) % 2 === 0);
 
@@ -768,7 +768,7 @@ function paint(m: Moments, t: number) {
     a.c.root.visible = !!f;
     if (f) {
       a.tag.textContent = "협공 · " + (f.wind / FPS).toFixed(1) + "초";
-      a.c.sample(f.pose, f.phase);
+      a.c.sampleDuel(f);
       a.c.root.position.copy(pos(f.x, f.y, -0.48));
       a.c.root.rotation.y = (f.dir * Math.PI) / 2;
       place(a.tag, pos(f.x, f.y + 3.05));
@@ -779,7 +779,7 @@ function paint(m: Moments, t: number) {
     a.c.root.visible = !!f;
     a.tag.hidden = !f;
     if (f) {
-      a.c.sample(f.pose, f.phase);
+      a.c.sampleDuel(f);
       a.c.root.position.copy(pos(f.x, f.y, 0.45));
       a.c.root.rotation.y = (f.dir * Math.PI) / 2;
       place(a.tag, pos(f.x, f.y + 2.8));
@@ -926,6 +926,13 @@ function effects(m: Moments) {
         break;
       }
       case "bolt":
+        fx.spawn(
+          "witch_cast_glow",
+          pos(x + m.units[owner].dir * 0.68, m.units[owner].y + 1, 0.42),
+          m.units[owner].chain === 3 ? 2 : 1.15,
+          { dur: 0.18, tint: mine ? 0x72fff4 : 0xff818b },
+        );
+
         sound(mine ? 740 : 390, 0.17, 220);
         break;
       case "counter":
@@ -935,6 +942,16 @@ function effects(m: Moments) {
         break;
       case "jump":
         sound(250, 0.16, 500);
+        break;
+      case "step":
+        if (!reduced.matches)
+          fx.spawn(
+            "dust_puff",
+            pos(x - m.units[owner].dir * 0.22, 0.09, 0.25),
+            0.56,
+            { dur: 0.19 },
+          );
+        if (mine) sound(115, 0.065, 48, 0.014);
         break;
       case "dash":
         fx.spawn("dust_puff", pos(x, 0.2), 1.5);
@@ -961,12 +978,27 @@ function effects(m: Moments) {
         if (heavy) fx.spawn("dust_puff", pos(x, 0.24), 2.5);
         break;
       }
-      case "slash":
-        fx.spawn("swordsman_slash_wide", pos(x, 1, 0.42), 2.65, {
-          tint: mine ? 0xffffff : 0xff5252,
-        });
-        if (mine) sound(320, 0.12, 60, 0.025, "sawtooth");
+      case "slash": {
+        const f = m.units[owner],
+          n = f.chain || 1;
+        fx.spawn(
+          "swordsman_slash_wide",
+          pos(x, f.y + [0, 1.12, 0.8, 1.23][n], 0.42),
+          [0, 2.32, 2.74, 3.35][n],
+          {
+            dur: n === 3 ? 0.29 : 0.17,
+            tint: mine ? 0xffffff : 0xff5252,
+          },
+        );
+        sound(
+          [0, 370, 285, 220][n],
+          n === 3 ? 0.23 : 0.12,
+          55,
+          mine ? 0.03 : 0.018,
+          "sawtooth",
+        );
         break;
+      }
       case "blaze":
       case "ice":
         for (let i = -2; i <= 2; i++)
@@ -1361,6 +1393,21 @@ async function boot() {
             round: loop?.round,
             parries: loop?.parries,
             cooldown: loop?.history[frame]?.attackCD,
+            visibleGear: meta[loop.hero].default_weapons.filter((name) => {
+              const gear = actors[1].c.root.getObjectByName(name);
+              let visible = false;
+              gear?.traverseVisible((o) => {
+                if (o instanceof T.Mesh) visible = true;
+              });
+              return visible;
+            }),
+            feet: ["LeftFoot", "RightFoot"].map((name) => {
+              const bone = actors[1].c.root
+                .getObjectsByProperty("isBone", true)
+                .find((b) => b.name.endsWith(name))!;
+              const v = bone.getWorldPosition(new T.Vector3());
+              return [v.x - center, v.y - ground];
+            }),
             hip: actors[1].c.root
               .getObjectsByProperty("isBone", true)
               .find((b) => /Hips$/.test(b.name))?.position.z,

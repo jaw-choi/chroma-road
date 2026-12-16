@@ -45,6 +45,10 @@ export type Frame = {
   dir: number;
   pose: string;
   phase: number;
+  stride?: number;
+  travelDir?: number;
+  impactTime?: number;
+  recovery?: number;
   hit: 0 | 1 | 2;
   dash: boolean;
   guard: boolean;
@@ -491,6 +495,7 @@ export class Duel {
       other = this.fighters[1 - owner].f;
     const f = {
       ...a.f,
+      travelDir: 0,
       hit: 0 as 0 | 1 | 2,
       guard: false,
       dash: false,
@@ -643,14 +648,26 @@ export class Duel {
       a.pending =
         (special ? 25 : [0, 10, 13, 19][a.chain]) + (owner === 0 ? 4 : 0);
       if (this.legacyDelay?.[1 - owner]) a.pending += 24;
+      f.impactTime = strike.impact;
       a.speed = (strike.impact * FPS) / a.pending;
       a.attackTotal = a.cd = a.lock = special ? 41 : CD.q[a.chain - 1];
       if (special) a.skill = CD.skill;
     }
     f.chain = a.chain;
     f.ultimate = a.special && a.pending > 0;
-    if (a.lock > 0) f.phase += a.speed / FPS;
-    else
+    if (a.lock > 0) {
+      f.phase += a.speed / FPS;
+      f.recovery = a.pending
+        ? 0
+        : 1 -
+          a.lock /
+            Math.max(
+              1,
+              a.attackTotal -
+                Math.round(((f.impactTime ?? 0) * FPS) / a.speed) +
+                1,
+            );
+    } else
       pose(
         f.y
           ? "jump_air"
@@ -870,7 +887,28 @@ export class Duel {
       const a = this.fighters[i];
       if (this.frozen[i] > 0)
         return (a.f = { ...a.f, hit: 0, parry: false, guard: false });
-      return this.move(i, cmd);
+      const prev = a.f;
+      const f = this.move(i, cmd);
+      if (
+        a.hero !== 2 &&
+        !f.y &&
+        !f.down &&
+        !f.stun &&
+        !f.parry &&
+        (cmd.move || f.dash)
+      ) {
+        const dx = f.x - prev.x;
+        if (Math.abs(dx) > 0.001) {
+          const start = prev.travelDir ? (prev.stride ?? 0) : 0;
+          const dir = Math.sign(dx) * f.dir;
+          const cycle = start + (dir * Math.abs(dx)) / (f.dash ? 3.64 : 2.32);
+          f.stride = cycle - Math.floor(cycle);
+          f.travelDir = dir;
+          if (Math.floor(start * 2) !== Math.floor(cycle * 2) && !f.dash)
+            this.event("step", f.x, 0, i);
+        }
+      }
+      return f;
     };
     const past = advance(0, ai),
       now = advance(1, input);

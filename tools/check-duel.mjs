@@ -42,7 +42,23 @@ try {
   await p.click("#quit");
   await k.press("Enter");
   await k.down("ArrowRight");
-  await step(83 / 60);
+  const planted = await step(1 / 60);
+  const planted2 = await step(2 / 60);
+  assert.ok(
+    Math.abs(planted.feet[0][0] - planted2.feet[0][0]) < 0.018,
+    JSON.stringify([planted.feet, planted2.feet]),
+  );
+  assert.deepEqual(planted.visibleGear.sort(), [
+    "weapon_shield",
+    "weapon_sword",
+  ]);
+  assert.ok(Math.abs(planted.feet[0][1] - 0.061) < 0.02);
+  await step(4 / 60);
+  await shot("flight");
+  const sprint = await step(5 / 60);
+  assert.ok(Math.max(...sprint.feet.map((f) => f[1])) > 0.2);
+  await shot("sprint");
+  await step(71 / 60);
   await k.up("ArrowRight");
   await k.press("q");
   const q1 = await step(7 / 60);
@@ -58,7 +74,9 @@ try {
   assert.equal(q3.units[1].pose, "sword_c");
   assert.ok(Math.abs(q3.hip) <= 0.2);
   await shot("finisher");
-  const up = await step(24 / 60);
+  await step(8 / 60);
+  await shot("strike");
+  const up = await step(16 / 60);
   assert.ok(up.units[0].down > 0 && up.units[0].y > 1.5);
   await shot("air");
   const blink = await step(7 / 60);
@@ -79,6 +97,7 @@ try {
   await p.click("#quit");
   await k.press("2");
   await k.press("Enter");
+  assert.deepEqual((await step(0)).visibleGear, ["weapon_staff"]);
   let win;
   for (let i = 0; i < 45; i++) {
     await k.press("q");
