@@ -579,19 +579,10 @@ function display(m: Moments, t: number) {
       "　·　" +
       (Math.max(...m.frozen) / 60).toFixed(1) +
       "초";
-  else if (m.foresight[1])
-    tip.textContent =
-      "미래시　·　" +
-      (m.wind
-        ? (m.units[0].ultimate ? "필살기" : "일반 공격") +
-          "까지 " +
-          (m.wind / 60).toFixed(2) +
-          "초"
-        : "다음 공격을 감지하는 중");
   else if (!m.bonus && !m.spent[1] && !loop.past && t >= 120 && t < 255)
     tip.textContent =
       "Space · 되감기　/　2초 전 위치와 체력으로 한 번 복귀합니다";
-  if (!m.frozen.some(Boolean) && !m.foresight[1] && m.bonus > 0)
+  if (!m.frozen.some(Boolean) && m.bonus > 0)
     tip.textContent =
       "반격 ×1.8　·　" + (Math.ceil(m.bonus / 6) / 10).toFixed(1) + "초";
   tip.hidden = !tip.textContent || mode !== "fight";
@@ -886,7 +877,9 @@ function effects(m: Moments) {
         impact(x, 1, 2);
         break;
       case "time":
-        pulse((mine ? "나" : "과거의 나") + "　·　" + powers[n]);
+        pulse(
+          (mine ? "나" : "과거의 나") + "　·　" + (powers[n] ?? "이전 기록"),
+        );
         fx.spawn("witch_cast_glow", pos(x, 1), 4);
         sound(880, 0.55, 180);
         break;
@@ -1229,7 +1222,9 @@ window.addEventListener("keydown", (e) => {
       loop.won &&
       (e.code === "ArrowLeft" || e.code === "ArrowRight")
     ) {
-      const index = (choice + (e.code === "ArrowRight" ? 1 : 3)) % 4;
+      const index =
+        (choice + (e.code === "ArrowRight" ? 1 : powers.length - 1)) %
+        powers.length;
       overlay
         .querySelectorAll<HTMLButtonElement>("[data-power]")
         [index]?.click();

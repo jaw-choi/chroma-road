@@ -115,8 +115,8 @@ try {
   await k.press("c");
   await p.waitForSelector("#review");
   assert.ok(await p.locator(".learned").count());
-  await k.press("ArrowRight");
-  await k.press("ArrowRight");
+  assert.equal(await p.locator(".powerPick button").count(), 3);
+  await k.press("ArrowLeft");
   assert.equal(
     await p.locator(".powerPick .active").getAttribute("data-power"),
     "2",

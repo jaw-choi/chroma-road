@@ -9,12 +9,11 @@
 export const FPS = 60,
   LENGTH = 36 * FPS,
   ROUNDS = 30;
-export const powers = ["되감기", "잔상", "시간 정지", "미래시"];
+export const powers = ["되감기", "잔상", "시간 정지"];
 export const details = [
   "2초 전의 위치와 체력으로 복귀",
   "직전 공격을 0.4초 뒤 다시 발동",
   "상대와 상대 탄환을 0.7초간 정지",
-  "5초간 상대의 공격을 0.4초 앞서 확인",
 ];
 export const limits = [270, 225, 260];
 export const CD = { q: [20, 23, 46], parry: 54, dash: 99, skill: 360 };
@@ -81,7 +80,6 @@ export type Moments = {
   phaseTwo: boolean;
   spent: boolean[];
   frozen: number[];
-  foresight: number[];
   ghosts: (Frame | null)[];
   shots: Shot[];
   events: Event[];
@@ -219,7 +217,8 @@ export class Duel {
   ability = 0;
   spent = [false, false];
   frozen = [0, 0];
-  sight = [0, 0];
+  // Timing compatibility only while reconstructing pre-removal archives.
+  legacyDelay?: number[];
   copies: (Frame | null)[] = [null, null];
   echoDelay = [0, 0];
   get abilities() {
@@ -643,7 +642,7 @@ export class Duel {
       f.phase = 0;
       a.pending =
         (special ? 25 : [0, 10, 13, 19][a.chain]) + (owner === 0 ? 4 : 0);
-      if (this.sight[1 - owner] > 0) a.pending += 24;
+      if (this.legacyDelay?.[1 - owner]) a.pending += 24;
       a.speed = (strike.impact * FPS) / a.pending;
       a.attackTotal = a.cd = a.lock = special ? 41 : CD.q[a.chain - 1];
       if (special) a.skill = CD.skill;
@@ -845,7 +844,8 @@ export class Duel {
       this.copies[owner] = { ...strike.units[owner] };
       this.echoDelay[owner] = 24;
     } else if (kind === 2) this.frozen[1 - owner] = 42;
-    else this.sight[owner] = 300;
+    else if (this.legacyDelay) this.legacyDelay[owner] = 300;
+    else return;
     this.spent[owner] = true;
     this.event("time", a.f.x, kind, owner);
   }
@@ -948,7 +948,6 @@ export class Duel {
       ghosts: this.copies.slice(),
       spent: this.spent.slice(),
       frozen: this.frozen.slice(),
-      foresight: this.sight.slice(),
       shots: this.shots.map((b) => ({ ...b })),
       events: this.events,
       hp: this.hp,
@@ -967,7 +966,7 @@ export class Duel {
     };
     for (const i of [0, 1]) {
       if (this.frozen[i]) this.frozen[i]--;
-      if (this.sight[i]) this.sight[i]--;
+      if (this.legacyDelay?.[i]) this.legacyDelay[i]--;
     }
     this.history.push(m);
     this.t++;

@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 const idle = { move: 0, hit: false, skill: false, dash: false, jump: false };
 function fight(hero, round, prev, seed, plan, archive = []) {
   const d = archive.length
-    ? createDuel(archive, hero, round % 4, plan, seed)
+    ? createDuel(archive, hero, round % 3, plan, seed)
     : new Duel(hero, round, prev, seed);
   d.commands = [];
   d.initialSeed = seed;
@@ -197,7 +197,7 @@ for (const last of [43, 69]) {
   assert.equal(d.breaks, Number(last === 69));
 }
 console.log("PASS same learned timing, two outcomes: READ / BREAK");
-for (let power = 0; power < 4; power++) {
+for (let power = 0; power < 3; power++) {
   const d = new Duel(0, 0);
   d.ability = power;
   for (let i = 0; i < 145; i++) d.step({ ...idle, hit: i === 3 });
@@ -211,7 +211,6 @@ for (let power = 0; power < 4; power++) {
   }
   if (power === 1) assert.ok(first.ghosts[1]);
   if (power === 2) assert.equal(first.frozen[0], 42);
-  if (power === 3) assert.equal(first.foresight[1], 300);
   for (let i = 0; i < 45; i++) d.step({ ...idle, time: true });
   assert.equal(JSON.stringify(d.history.slice(0, 145)), before);
   assert.equal(
@@ -228,7 +227,7 @@ for (let power = 0; power < 4; power++) {
     assert.equal(d.history.filter((m) => m.frozen[0]).length, 42);
 }
 assert.equal(tape.ability, 0);
-console.log("PASS four single-use powers and immutable replay history");
+console.log("PASS three single-use powers and immutable replay history");
 const raw = JSON.stringify(
   wins.map((d) => snapshot(d, d.initialSeed, d.commands)),
 );
@@ -244,3 +243,22 @@ console.log(
   raw.length,
   "characters",
 );
+const old = {
+  hero: 1,
+  ability: 3,
+  losses: 0,
+  seed: 123,
+  hp: 210,
+  inputs: btoa(
+    String.fromCharCode(
+      ...Array.from({ length: 597 }, (_, t) =>
+        encode({ ...idle, hit: t % 18 === 0, time: t === 1 }),
+      ),
+    ),
+  ),
+};
+const [legacy] = restore(parseSave(JSON.stringify([old])));
+assert.equal(legacy.record().ability, 0);
+assert.equal(createDuel([legacy], 0, 1, 0, 1).abilities[0], 0);
+assert.throws(() => parseSave(JSON.stringify([{ ...old, version: 2 }])));
+assert.throws(() => createDuel([], 0, 3, 0, 0));

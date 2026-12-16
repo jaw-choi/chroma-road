@@ -1,4 +1,4 @@
-﻿import { Duel, LENGTH, ROUNDS, type Input } from "./duel.ts";
+﻿import { Duel, powers, LENGTH, ROUNDS, type Input } from "./duel.ts";
 import { challenger, chapter } from "./campaign.ts";
 
 // Store one byte per tick, then replay the same seeded simulation to rebuild
@@ -29,6 +29,7 @@ export function createDuel(
   losses: number,
   seed: number,
 ) {
+  if (!powers[ability]) throw Error("Invalid ability");
   const round = wins.length;
   const previous = wins
     .slice()
@@ -45,6 +46,7 @@ export function createDuel(
   return d;
 }
 export type SavedWin = {
+  version?: 2;
   hero: number;
   ability: number;
   losses: number;
@@ -55,6 +57,7 @@ export type SavedWin = {
 export function snapshot(d: Duel, seed: number, inputs: number[]): SavedWin {
   if (!d.won || inputs.length !== d.t) throw Error("Incomplete recording");
   return {
+    version: 2,
     hero: d.hero,
     ability: d.ability,
     losses: d.losses,
@@ -73,7 +76,9 @@ export function parseSave(raw: string): SavedWin[] {
       (r) =>
         !r ||
         ![0, 1].includes(r.hero) ||
-        ![0, 1, 2, 3].includes(r.ability) ||
+        (r.version !== undefined && r.version !== 2) ||
+        !Number.isInteger(r.ability) ||
+        (!powers[r.ability] && !(r.version === undefined && r.ability === 3)) ||
         !Number.isSafeInteger(r.losses) ||
         r.losses < 0 ||
         !Number.isInteger(r.seed) ||
@@ -89,9 +94,23 @@ export function parseSave(raw: string): SavedWin[] {
 export function restore(records: SavedWin[]) {
   const wins: Duel[] = [];
   for (const r of records) {
-    const duel = createDuel(wins, r.hero, r.ability, r.losses, r.seed);
+    const duel = createDuel(
+      wins,
+      r.hero,
+      powers[r.ability] ? r.ability : 0,
+      r.losses,
+      r.seed,
+    );
+    if (!r.version) {
+      duel.legacyDelay = [0, 0];
+      duel.ability = r.ability;
+      if (duel.past) duel.past.ability = records[wins.length - 1].ability;
+    }
     for (const byte of atob(r.inputs)) duel.step(decode(byte.charCodeAt(0)));
     if (!duel.won || duel.hp !== r.hp) throw Error("Replay mismatch");
+    duel.legacyDelay = undefined;
+    if (duel.ability === 3) duel.ability = 0;
+    if (duel.past?.ability === 3) duel.past.ability = 0;
     wins.push(duel);
   }
   return wins;
