@@ -251,8 +251,8 @@ function pause() {
   panel(
     "pause",
     `<div class="caption">TIME SUSPENDED</div><h2>시간 정지</h2>
- <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>Q를 세 번 누르면 마지막 공격이 상대를 띄웁니다. 깜빡이는 1초 동안은 무적입니다.<br>W로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 완벽 회피 성공 후 다음 공격 피해가 80% 증가합니다.<br>Space · ${powers[ability]}　${details[ability]} (한 번)　/　${loop.past ? "상대 · " + powers[loop.abilities[0]] : "첫 상대는 시간 능력이 없습니다"}</p>
- <p>← → ↑ ↓ 이동　·　← → 두 번 달리기　·　A 점프　·　Q 연속 공격　·　공중 Q 내려 공격　·　W 패링　·　E 회피　·　R 필살기</p>
+ <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>Q를 세 번 누르면 마지막 공격이 상대를 띄웁니다. 깜빡이는 1초 동안은 무적입니다.<br>W로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 완벽 회피 성공 후 다음 공격 피해가 80% 증가합니다.<br>A · ${powers[ability]}　${details[ability]} (한 번)　/　${loop.past ? "상대 · " + powers[loop.abilities[0]] : "첫 상대는 시간 능력이 없습니다"}</p>
+ <p>← → ↑ ↓ 이동　·　← → 두 번 달리기　·　Space 점프　·　Q 연속 공격　·　공중 Q 내려 공격　·　W 패링　·　E 회피　·　R 필살기</p>
  <div class="row"><button id="quit">처음으로</button><button id="retry">재도전</button><button class="gold" id="continue">계속하기　Esc</button></div>`,
   );
   $("continue").onclick = pause;
@@ -435,13 +435,13 @@ function buildHUD() {
  <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><i></i><div id="enemyHP"></div></div></div>
  <div class="wave"><em>${chapters[chapter(loop.round)]}　 ·　 ${loop.round + 1} / ${ROUNDS}</em><span id="timer"></span></div>
  <div class="tip" id="tip"></div><div id="flash"></div><div id="combo"></div>
- <div class="skills"><div class="walk"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 이동 (←→ 두 번: 달리기)　<kbd>A</kbd> 점프</div>
+ <div class="skills"><div class="walk"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 이동 (←→ 두 번: 달리기)　<kbd>Space</kbd> 점프</div>
  ${[
    ["Q", "공격", "attack"],
    ["W", "패링", "parry"],
    ["E", "회피", "dash"],
    ["R", "필살기", "skill"],
-   ["Space", powers[loop.ability], "time"],
+   ["A", powers[loop.ability], "time"],
  ]
    .map(
      ([key, name, id]) =>
@@ -566,7 +566,7 @@ function display(m: Moments, t: number) {
         ? t < 220
           ? "← → ↑ ↓ 이동, ← → 두 번 누르면 달리기　·　Q를 세 번 누르면 상대를 띄웁니다"
           : t < 420
-            ? "A 점프 후 Q　·　검사는 내려찍기, 마녀는 아래로 마법탄"
+            ? "Space 점프 후 Q　·　검사는 내려찍기, 마녀는 아래로 마법탄"
             : t < 620
               ? "맞기 직전 W로 패링하세요. 마법탄은 반사됩니다."
               : "바닥의 청록색은 내 공격 범위, 붉은색은 상대 범위　·　↑ ↓로 비켜서면 피합니다"
@@ -585,7 +585,7 @@ function display(m: Moments, t: number) {
       "초";
   else if (!m.bonus && !m.spent[1] && !loop.past && t >= 120 && t < 255)
     tip.textContent =
-      "Space · 되감기　/　2초 전 위치와 체력으로 한 번 복귀합니다";
+      "A · 되감기　/　2초 전 위치와 체력으로 한 번 복귀합니다";
   if (!m.frozen.some(Boolean) && m.bonus > 0)
     tip.textContent =
       "반격 ×1.8　·　" + (Math.ceil(m.bonus / 6) / 10).toFixed(1) + "초";
@@ -1112,7 +1112,7 @@ function result() {
       choice = n;
       options.forEach((el, i) => el.classList.toggle("active", n === i));
       $("explain").textContent =
-        "← → 선택　·　Space · " +
+        "← → 선택　·　A · " +
         details[n] +
         "　 /　 다음 적의 능력 · " +
         powers[loop.ability];
@@ -1249,8 +1249,8 @@ function input(): Input {
     move: Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft")),
     depth: Number(keys.has("ArrowDown")) - Number(keys.has("ArrowUp")),
     sprint: !!sprintKey && keys.has(sprintKey),
-    jump: tapped("KeyA"),
-    time: tapped("Space"),
+    jump: tapped("Space"),
+    time: tapped("KeyA"),
     hit: tapped("KeyQ"),
     parry: tapped("KeyW"),
     dash: tapped("KeyE"),

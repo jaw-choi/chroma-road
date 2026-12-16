@@ -105,7 +105,7 @@ try {
   assert.ok(run.units[1].sprint, "double-tap ← runs");
   assert.ok(walkX - run.units[1].x > 0.098 * 18 * 1.4, "running is faster than walking");
   await step(0.2);
-  await k.press("a");
+  await k.press("Space");
   assert.ok((await step(0.15)).units[1].y > 0);
   await k.press("q");
   const slam = await step(3 / 60);
@@ -164,7 +164,7 @@ try {
   assert.equal(second.start, first.opponentStart);
   assert.equal(second.opponentStart, first.start);
   await shot("duel");
-  await k.press("Space");
+  await k.press("a");
   await step(0.1);
   assert.match(await p.innerText("#tip"), /상대 시간 정지/);
   await shot("time");
