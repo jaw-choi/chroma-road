@@ -1,18 +1,20 @@
-﻿import { challenger, chapter } from "../src/game/campaign.ts";
+﻿import {
+  createDuel,
+  snapshot,
+  restore,
+  encode,
+  parseSave,
+} from "../src/game/checkpoint.ts";
+import { challenger } from "../src/game/campaign.ts";
 import { Duel, LENGTH, limits } from "../src/game/duel.ts";
 import assert from "node:assert/strict";
 const idle = { move: 0, hit: false, skill: false, dash: false, jump: false };
 function fight(hero, round, prev, seed, plan, archive = []) {
-  const d = new Duel(hero, round, prev, seed);
-  if (archive.length) {
-    d.ability = round % 4;
-    const ally = archive.at(-2);
-    if (chapter(round) === 4 || round === 29)
-      d.partner = {
-        hero: ally.hero,
-        strikes: ally.frames.filter((f) => f.hit),
-      };
-  }
+  const d = archive.length
+    ? createDuel(archive, hero, round % 4, plan, seed)
+    : new Duel(hero, round, prev, seed);
+  d.commands = [];
+  d.initialSeed = seed;
   while (!d.done) {
     const [enemy, player] = d.fighters,
       dx = enemy.f.x - player.f.x,
@@ -28,7 +30,7 @@ function fight(hero, round, prev, seed, plan, archive = []) {
     const threat = incoming || (enemy.pending === 6 && dist < 3.5);
     const parry = plan % 3 !== 1 && threat && player.parryCD <= 0;
     const jump = !parry && threat && plan % 2 === 0;
-    d.step({
+    const cmd = {
       move: dist > reach ? dir : hero && dist < 3 ? -dir : 0,
       hit: true,
       time: archive.length > 0 && d.t > 150 && dist < 4,
@@ -36,7 +38,9 @@ function fight(hero, round, prev, seed, plan, archive = []) {
       parry,
       jump,
       dash: !parry && !jump && threat && plan % 4 === 1,
-    });
+    };
+    d.commands.push(encode(cmd));
+    d.step(cmd);
   }
   return d;
 }
@@ -225,3 +229,18 @@ for (let power = 0; power < 4; power++) {
 }
 assert.equal(tape.ability, 0);
 console.log("PASS four single-use powers and immutable replay history");
+const raw = JSON.stringify(
+  wins.map((d) => snapshot(d, d.initialSeed, d.commands)),
+);
+const rebuilt = restore(parseSave(raw));
+for (let i = 0; i < wins.length; i++) {
+  assert.deepEqual(rebuilt[i].history, wins[i].history);
+  assert.deepEqual(rebuilt[i].record(), wins[i].record());
+}
+assert.throws(() => parseSave("[{}]"));
+assert.throws(() => restore([{ ...parseSave(raw)[0], hp: -1 }]));
+console.log(
+  "PASS restored all 30 replays frame by frame,",
+  raw.length,
+  "characters",
+);

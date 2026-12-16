@@ -632,15 +632,7 @@ kbd {
 .rewind .skills {
   display: none;
 }
-.replay #hud:after {
-  content: "▶　REPLAY　 /　 타임라인을 클릭해 이동";
-  position: absolute;
-  bottom: 1.7cqw;
-  text-align: center;
-  width: 100%;
-  font-size: 1cqw;
-  letter-spacing: 0.11em;
-}
+
 .replay #world {
   filter: contrast(1.06) saturate(1.1);
 }
@@ -1195,4 +1187,36 @@ kbd {
   .duelBar .bar i {
     transition: none;
   }
+}
+#resume {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 34.6cqw;
+  margin-top: 0.8cqw;
+  background: #153043;
+  color: #a0fff0;
+  border: 1px solid #488b91;
+  padding: 0.75cqw 1.6cqw;
+  font-size: 1.2cqw;
+}
+#resume kbd {
+  font: bold 1cqw Arial;
+}
+#start[data-confirm] {
+  background: #ffdf96;
+  font-size: 1.08cqw;
+}
+.saved {
+  position: absolute;
+  bottom: 1.8cqw;
+  right: 2.4cqw;
+  color: #82c8bd;
+  font-size: 1cqw;
+}
+#overlay button:focus-visible,
+select:focus-visible,
+#track:focus-visible {
+  outline: 0.19cqw solid #fff1a7;
+  outline-offset: 0.18cqw;
 }

@@ -1,4 +1,12 @@
-﻿import { chapter, chapters, chapterTips, challenger } from "./game/campaign";
+﻿import {
+  createDuel,
+  encode,
+  parseSave,
+  restore,
+  snapshot,
+  type SavedWin,
+} from "./game/checkpoint";
+import { chapter, chapters, chapterTips, challenger } from "./game/campaign";
 import { describe, habits } from "./game/imitation";
 import {
   Duel,
@@ -187,6 +195,14 @@ function title() {
   archive = [];
   defeats.fill(0);
   ability = choice = 0;
+  fixture = false;
+  if (!records.length)
+    try {
+      const raw = localStorage.getItem(saveKey);
+      if (raw) records = parseSave(raw);
+    } catch {
+      saveMessage = "저장 기록을 불러오지 못했습니다";
+    }
   panel(
     "home",
     `<div class="stars"></div><div class="banner">✧　 MIRROR ARENA　 /　 01</div><div class="art">${dial()}<div class="portraits"></div></div>
@@ -194,7 +210,8 @@ function title() {
  <h1>ECHO<br><em>DUEL</em></h1>
  <p>내가 즐겨 쓰는 연계를 다음 상대가 배웁니다.<br>도도냥을 쓰러뜨린 뒤, 내 습관을 익힌 과거의 나와 맞서세요.</p>
  <div class="roles">${portraits.map((src, i) => `<button class="role"><img src="${src}"><span><b>${names[i]}</b>${i ? "원거리 · 빙결" : "연속 베기 · 화염"}</span><kbd>${i + 1}</kbd></button>`).join("")}</div>
- <button class="launch" id="start">첫 결투 시작　 <small>ENTER</small> <strong>→</strong></button></div>
+ <button class="launch" id="start">${records.length ? "새 여정 시작" : "첫 결투 시작"}　 <small>ENTER</small> <strong>→</strong></button>
+ ${records.length ? `<button id="resume">${records.length === ROUNDS ? "엔딩과 기록 보기" : "이어하기"}　·　${records.length}전 승리　 <kbd>C</kbd></button>` : ""}</div>
  <div class="footer">6개 장　 /　 30라운드　 /　 결투당 최대 36초</div>`,
   );
   document
@@ -202,6 +219,7 @@ function title() {
     .forEach((el, i) => (el.onclick = () => select(i)));
   select(hero);
   $("start").onclick = () => start(hero);
+  if ($("resume")) $("resume").onclick = resume;
 }
 function select(i: number) {
   hero = i;
@@ -213,6 +231,11 @@ function select(i: number) {
     .join("");
 }
 function start(i: number) {
+  if (records.length && !$("start").dataset.confirm) {
+    $("start").dataset.confirm = "yes";
+    $("start").textContent = "첫 승리 시 기존 저장 교체 · 다시 눌러 시작";
+    return;
+  }
   unlock();
   hero = i;
   begin(0);
@@ -358,28 +381,45 @@ function setScene() {
   }
   if (!loop.past) actors[0].c.root.scale.setScalar(1.6 / meta[2].height_m);
 }
-function begin(round: number) {
-  const previous = archive
-    .slice()
-    .reverse()
-    .find((d) => d.hero === hero)
-    ?.record().style;
-  loop = new Duel(
-    hero,
-    round,
-    challenger(archive),
-    Math.floor(Math.random() * 4294967296),
-    previous,
-  );
-  loop.losses = defeats[round];
-  if (chapter(round) === 4 || round === ROUNDS - 1) {
-    const ally = archive.at(-2)!;
-    loop.partner = {
-      hero: ally.hero,
-      strikes: ally.frames.filter((f) => f.hit),
-    };
+const saveKey = "echo-duel.v1" + (testing ? ".test" : "");
+let records: SavedWin[] = [],
+  commands: number[] = [],
+  seed = 0,
+  saveMessage = "",
+  fixture = false;
+function saveVictory() {
+  if (fixture) return;
+  records = records.slice(0, loop.round);
+  records.push(snapshot(loop, seed, commands));
+  try {
+    localStorage.setItem(saveKey, JSON.stringify(records));
+    saveMessage = "✓　" + records.length + "전까지 저장됨";
+  } catch {
+    saveMessage = "저장 공간을 사용할 수 없습니다 · 현재 창에서만 유지됩니다";
   }
-  loop.ability = ability;
+}
+function resume() {
+  unlock();
+  try {
+    const wins = restore(records);
+    loop = wins.pop()!;
+    archive = wins;
+    hero = loop.hero;
+    ability = choice = loop.ability;
+    for (const d of [...wins, loop]) defeats[d.round] = d.losses;
+    frame = loop.t - 1;
+    setScene();
+    buildHUD();
+    paint(loop.history[frame], frame);
+    result();
+  } catch {
+    $("resume").textContent = "이 기록을 복구할 수 없습니다";
+  }
+}
+function begin(round: number) {
+  seed = Math.floor(Math.random() * 4294967296);
+  commands = [];
+  loop = createDuel(archive, hero, ability, defeats[round], seed);
   choice = ability;
   frame = 0;
   panel("fight");
@@ -990,7 +1030,7 @@ function result() {
  <p>${final ? `서른 번의 승리, ${all.reduce((n, d) => n + d.losses, 0)}번의 패배. 과거의 나는 더 이상 앞을 막지 않습니다.<br>정밀 패링 ${all.reduce((n, d) => n + d.perfects, 0)}회　·　예측 격파 ${all.reduce((n, d) => n + d.breaks, 0)}회　·　모든 승리 기록을 다시 볼 수 있습니다.` : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 상대 · ${names[nextFoe!.hero]} / ${describe(nextFoe!.style)}<br>${chapterTips[chapter(loop.round + 1)]}　 /　 상대 공격력 +${Math.round((loop.round + 1) * 1.1)}%` : loop.past ? "같은 상대도 내 움직임에 따라 다르게 싸웁니다. 패링 후 반격을 노려보세요." : "Q를 세 번 눌러 상대를 띄우고, 무적이 풀리면 R로 필살기를 사용하세요."}</p>
  <div class="row"><button id="review">▷ 결투 다시 보기</button>${win && !final ? `<button id="redo">기록 다시 쓰기　Enter</button>` : ""}</div>
  ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="powerPick">${powers.map((v, i) => `<button data-power="${i}">${v}</button>`).join("")}</div><div id="explain"></div><div class="next">${chapters[chapter(loop.round + 1)]}　 ·　 ${regions[Math.floor((loop.round + 1) / 10)]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="sword">1　검사</button><button class="gold" id="mage">2　마녀</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
- <button id="back">처음으로</button>`,
+ <button id="back">처음으로</button>${!fixture && saveMessage ? `<span class="saved">${saveMessage}</span>` : ""}`,
   );
   overlay
     .querySelectorAll<HTMLButtonElement>("[data-tick]")
@@ -1015,7 +1055,7 @@ function result() {
       choice = n;
       options.forEach((el, i) => el.classList.toggle("active", n === i));
       $("explain").textContent =
-        "Space · " +
+        "← → 선택　·　Space · " +
         details[n] +
         "　 /　 다음 적의 능력 · " +
         powers[loop.ability];
@@ -1162,7 +1202,8 @@ window.addEventListener("keydown", (e) => {
   const i = e.key === "1" ? 0 : e.key === "2" ? 1 : -1;
   if (e.code === "KeyM") $("mute")?.click();
   else if (mode === "home") {
-    if (i >= 0) select(i);
+    if (e.code === "KeyC" && records.length) resume();
+    else if (i >= 0) select(i);
     else if (e.code === "Enter") {
       e.preventDefault();
       start(hero);
@@ -1182,7 +1223,16 @@ window.addEventListener("keydown", (e) => {
   else if (mode === "result") {
     if (e.code === "Enter") {
       e.preventDefault();
-      begin(loop.round);
+      if (e.target instanceof HTMLButtonElement) e.target.click();
+      else begin(loop.round);
+    } else if (
+      loop.won &&
+      (e.code === "ArrowLeft" || e.code === "ArrowRight")
+    ) {
+      const index = (choice + (e.code === "ArrowRight" ? 1 : 3)) % 4;
+      overlay
+        .querySelectorAll<HTMLButtonElement>("[data-power]")
+        [index]?.click();
     } else if (i >= 0) next(i);
   } else if (mode === "fight") {
     if (["KeyQ", "KeyW", "KeyE", "KeyR", "Space", "ArrowUp"].includes(e.code)) {
@@ -1209,7 +1259,9 @@ function advance(dt: number, draw = true) {
   if (mode === "fight") {
     while (acc >= 1 && mode === "fight") {
       acc--;
-      const m = loop.step(input());
+      const command = input();
+      commands.push(encode(command));
+      const m = loop.step(command);
       frame = loop.t - 1;
       if (draw) effects(m);
       if (draw && freeze > 0 && !loop.done) {
@@ -1219,6 +1271,7 @@ function advance(dt: number, draw = true) {
       if (loop.done) {
         if (draw) paint(m, frame);
         if (loop.won) {
+          saveVictory();
           if (draw && !reduced.matches) {
             $("world").animate(
               [
@@ -1284,6 +1337,7 @@ async function boot() {
     Object.assign(window, {
       testLoop: {
         finalFixture() {
+          fixture = true;
           const first = archive[0];
           archive = Array.from({ length: ROUNDS - 1 }, () => first);
           begin(ROUNDS - 1);

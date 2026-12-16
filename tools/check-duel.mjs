@@ -109,7 +109,18 @@ try {
   await p.selectOption("#moments", { index: 1 });
   await shot("replay");
   await k.press("Escape");
-  await p.click('[data-power="2"]');
+  await p.reload();
+  await p.waitForSelector("#resume");
+  await shot("resume");
+  await k.press("c");
+  await p.waitForSelector("#review");
+  assert.ok(await p.locator(".learned").count());
+  await k.press("ArrowRight");
+  await k.press("ArrowRight");
+  assert.equal(
+    await p.locator(".powerPick .active").getAttribute("data-power"),
+    "2",
+  );
   await p.click("#sword");
   const second = await step(1.35);
   assert.equal(second.start, first.opponentStart);
