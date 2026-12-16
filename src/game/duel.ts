@@ -77,6 +77,8 @@ export type Shot = {
 export type Event = { type: string; x: number; n: number; owner: number };
 export type Moments = {
   units: Frame[];
+  assist?: Frame;
+  phaseTwo: boolean;
   spent: boolean[];
   frozen: number[];
   foresight: number[];
@@ -128,6 +130,7 @@ class Fighter {
   bonus = 0;
   parryCD = 0;
   window = 0;
+  whiffs = 0;
   vx = 0;
   stun = 0;
   flash = 0;
@@ -222,6 +225,10 @@ export class Duel {
   get abilities() {
     return [this.past?.ability ?? 0, this.ability];
   }
+  losses = 0;
+  partner?: { hero: number; strikes: Frame[] };
+  private assistClock = 0;
+  phaseTwo = false;
   reads = 0;
   breaks = 0;
   perfects = 0;
@@ -325,7 +332,7 @@ export class Duel {
       if (cmd.time) return cmd;
     }
     if (a.down > 0 || a.stun > 0 || a.window > 0 || a.dash >= 87) return cmd;
-    const lag = Math.max(5, 11 - this.region * 2);
+    const lag = this.phaseTwo ? 4 : Math.max(5, 11 - this.region * 2);
     const seen =
       this.history.at(-lag)?.units[1] ??
       this.history[0]?.units[1] ??
@@ -469,7 +476,9 @@ export class Duel {
         this.nextAttack =
           this.t +
           Math.round(
-            Math.max(26, Math.min(52, s.tempo)) * (0.86 + this.random() * 0.56),
+            Math.max(26, Math.min(52, s.tempo)) *
+              (this.phaseTwo ? 0.76 : 1) *
+              (0.86 + this.random() * 0.56),
           ) +
           Math.max(0, 7 - this.region * 3);
         if (this.random() < 0.15 * weight("attack")) this.nextAttack -= 7;
@@ -499,6 +508,11 @@ export class Duel {
     a.skill--;
     a.lock--;
     a.parryCD--;
+    if (a.window === 1 && ++a.whiffs >= 3) {
+      a.whiffs = 0;
+      this.push(a, -f.dir, 0.24, 32);
+      this.event("crack", f.x, 0, owner);
+    }
     a.window--;
     a.bonus = Math.max(0, a.bonus - 1);
     f.flash = Math.max(0, --a.flash);
@@ -688,6 +702,7 @@ export class Duel {
         this.event("read", f.x, 0, 0);
         this.recover = -1;
       }
+      def.whiffs = 0;
       def.bonus = precise ? 135 : 105;
       def.cd = 0;
       def.lock = 0;
@@ -760,9 +775,12 @@ export class Duel {
     if (heavy) this.event("heavy", f.x, n, owner);
     return false;
   }
-  private attack(owner: number, echo?: Frame) {
-    const { hero } = this.fighters[owner],
-      f = echo ?? this.fighters[owner].f,
+  private attack(
+    owner: number,
+    echo?: Frame,
+    hero = this.fighters[owner].hero,
+  ) {
+    const f = echo ?? this.fighters[owner].f,
       target = this.fighters[1 - owner].f;
     if (!f.hit) return;
     const dx = (target.x - f.x) * f.dir,
@@ -874,6 +892,26 @@ export class Duel {
         this.copies[i] = null;
       }
     }
+    let assist: Frame | undefined;
+    if (this.partner?.strikes.length) {
+      const cycle = this.assistClock % 210,
+        index = Math.floor(this.assistClock / 210);
+      if (cycle >= 153) {
+        const original =
+          this.partner.strikes[index % this.partner.strikes.length];
+        assist = {
+          ...original,
+          wind: 209 - cycle,
+          hit: 0,
+          phase: original.phase * Math.min(1, (cycle - 153) / 56),
+        };
+        if (cycle === 209 && !this.frozen[0]) {
+          assist.hit = original.hit;
+          this.attack(0, assist, this.partner.hero);
+        }
+      }
+      if (!this.frozen[0]) this.assistClock++;
+    }
     this.shots = this.shots.filter((b) => {
       if (this.frozen[b.owner]) return true;
       b.x += b.dir * (b.owner === 0 && !this.past ? 0.115 : 0.195);
@@ -890,10 +928,23 @@ export class Duel {
         );
       return --b.life > 0 && Math.abs(b.x) < 8.6;
     });
+    if (
+      this.round === ROUNDS - 1 &&
+      !this.phaseTwo &&
+      this.enemyHP > 0 &&
+      this.enemyHP <= this.maxEnemy / 2
+    ) {
+      this.phaseTwo = true;
+      this.event("awaken", past.x, 0, 0);
+      this.fighters[0].skill = 0;
+      this.fighters[0].dash = 0;
+    }
     if (this.t - this.lastHit > 63) this.combo = 0;
     const [enemy, me] = this.fighters;
     const m: Moments = {
       units: [past, now],
+      assist,
+      phaseTwo: this.phaseTwo,
       ghosts: this.copies.slice(),
       spent: this.spent.slice(),
       frozen: this.frozen.slice(),

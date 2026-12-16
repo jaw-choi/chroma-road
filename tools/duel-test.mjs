@@ -1,8 +1,18 @@
-﻿import { Duel, LENGTH, limits } from "../src/game/duel.ts";
+﻿import { challenger, chapter } from "../src/game/campaign.ts";
+import { Duel, LENGTH, limits } from "../src/game/duel.ts";
 import assert from "node:assert/strict";
 const idle = { move: 0, hit: false, skill: false, dash: false, jump: false };
-function fight(hero, round, prev, seed, plan) {
+function fight(hero, round, prev, seed, plan, archive = []) {
   const d = new Duel(hero, round, prev, seed);
+  if (archive.length) {
+    d.ability = round % 4;
+    const ally = archive.at(-2);
+    if (chapter(round) === 4 || round === 29)
+      d.partner = {
+        hero: ally.hero,
+        strikes: ally.frames.filter((f) => f.hit),
+      };
+  }
   while (!d.done) {
     const [enemy, player] = d.fighters,
       dx = enemy.f.x - player.f.x,
@@ -21,6 +31,7 @@ function fight(hero, round, prev, seed, plan) {
     d.step({
       move: dist > reach ? dir : hero && dist < 3 ? -dir : 0,
       hit: true,
+      time: archive.length > 0 && d.t > 150 && dist < 4,
       skill: dist < 3.5 && plan % 5 !== 4,
       parry,
       jump,
@@ -69,6 +80,7 @@ assert.deepEqual(
   [4.8, 3.4],
 );
 assert.equal(LENGTH, 36 * 60);
+const wins = [];
 let prev,
   attempts = 0,
   parries = 0,
@@ -76,12 +88,24 @@ let prev,
 for (let r = 0; r < 30; r++) {
   let d;
   for (let plan = 0; plan < 24; plan++) {
-    d = fight((r + Math.floor(plan / 12)) % 2, r, prev, 91 + r, plan);
+    d = fight(
+      (r + Math.floor(plan / 12)) % 2,
+      r,
+      prev,
+      91 + r + Math.floor(plan / 6),
+      plan,
+      wins,
+    );
+    d.losses = plan;
     attempts++;
     if (d.won) break;
   }
   assert.ok(d.won, "unbeaten round " + r);
-  prev = d.record();
+  wins.push(d);
+  prev = challenger(wins);
+  assert.equal(prev.ability, d.ability);
+  if (r === 29) assert.ok(d.phaseTwo);
+  if (r === 18) assert.ok(d.history.some((m) => m.assist?.hit));
   parries += d.parries;
   seconds += d.t / 60;
 }

@@ -1,4 +1,5 @@
-﻿import { describe, habits } from "./game/imitation";
+﻿import { chapter, chapters, chapterTips, challenger } from "./game/campaign";
+import { describe, habits } from "./game/imitation";
 import {
   Duel,
   powers,
@@ -137,6 +138,7 @@ type Mode =
   | "replay"
   | "victory";
 
+const defeats = Array(ROUNDS).fill(0);
 let ability = 0,
   choice = 0;
 let mode: Mode = "loading",
@@ -183,6 +185,7 @@ function title() {
   hud.innerHTML = "";
   arena(2);
   archive = [];
+  defeats.fill(0);
   ability = choice = 0;
   panel(
     "home",
@@ -192,7 +195,7 @@ function title() {
  <p>내가 즐겨 쓰는 연계를 다음 상대가 배웁니다.<br>도도냥을 쓰러뜨린 뒤, 내 습관을 익힌 과거의 나와 맞서세요.</p>
  <div class="roles">${portraits.map((src, i) => `<button class="role"><img src="${src}"><span><b>${names[i]}</b>${i ? "원거리 · 빙결" : "연속 베기 · 화염"}</span><kbd>${i + 1}</kbd></button>`).join("")}</div>
  <button class="launch" id="start">첫 결투 시작　 <small>ENTER</small> <strong>→</strong></button></div>
- <div class="footer">3개 지역　 /　 30라운드　 /　 결투당 최대 36초</div>`,
+ <div class="footer">6개 장　 /　 30라운드　 /　 결투당 최대 36초</div>`,
   );
   document
     .querySelectorAll<HTMLElement>(".role")
@@ -223,7 +226,7 @@ function pause() {
   panel(
     "pause",
     `<div class="caption">TIME SUSPENDED</div><h2>시간 정지</h2>
- <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>Q를 세 번 누르면 마지막 공격이 상대를 띄웁니다. 깜빡이는 1초 동안은 무적입니다.<br>맞기 직전 W를 누르면 공격자가 밀려나며 경직되고 마법탄은 반사됩니다.<br>패링이나 완벽 회피 성공 후 다음 공격 피해가 80% 증가합니다.<br>Space · ${powers[ability]}　${details[ability]} (한 번)　/　${loop.past ? "상대 · " + powers[loop.abilities[0]] : "첫 상대는 시간 능력이 없습니다"}</p>
+ <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>Q를 세 번 누르면 마지막 공격이 상대를 띄웁니다. 깜빡이는 1초 동안은 무적입니다.<br>W로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 완벽 회피 성공 후 다음 공격 피해가 80% 증가합니다.<br>Space · ${powers[ability]}　${details[ability]} (한 번)　/　${loop.past ? "상대 · " + powers[loop.abilities[0]] : "첫 상대는 시간 능력이 없습니다"}</p>
  <p>← → 이동　·　↑ 점프　·　Q 연속 공격　·　W 패링　·　E 회피　·　R 필살기</p>
  <div class="row"><button id="quit">처음으로</button><button id="retry">재도전</button><button class="gold" id="continue">계속하기　Esc</button></div>`,
   );
@@ -342,6 +345,8 @@ function setScene() {
     actor(loop.enemyHero, "#ef91ff", "rival", "잔상"),
     actor(loop.hero, "#67fff5", "you", "잔상"),
   );
+  if (loop.partner)
+    actors.push(actor(loop.partner.hero, "#db75ff", "rival", "협공"));
   for (const a of actors.slice(2)) {
     a.shadow.visible = a.c.root.visible = false;
     a.tag.hidden = a.shield.hidden = true;
@@ -362,10 +367,18 @@ function begin(round: number) {
   loop = new Duel(
     hero,
     round,
-    archive.at(-1)?.record(),
+    challenger(archive),
     Math.floor(Math.random() * 4294967296),
     previous,
   );
+  loop.losses = defeats[round];
+  if (chapter(round) === 4 || round === ROUNDS - 1) {
+    const ally = archive.at(-2)!;
+    loop.partner = {
+      hero: ally.hero,
+      strikes: ally.frames.filter((f) => f.hit),
+    };
+  }
   loop.ability = ability;
   choice = ability;
   frame = 0;
@@ -378,7 +391,7 @@ function buildHUD() {
   const right = loop.start > 0;
   hud.innerHTML = `<canvas id="ranges" width="1920" height="1080"></canvas><div class="duelBar live ${right ? "right" : ""}"><strong>나　/　${names[loop.hero]}</strong><span id="health"></span><div class="bar"><div id="hp"></div></div></div>
  <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><div id="enemyHP"></div></div></div>
- <div class="wave"><em>${regions[loop.region]}　 ·　 ${loop.round + 1} / ${ROUNDS}</em><span id="timer"></span></div>
+ <div class="wave"><em>${chapters[chapter(loop.round)]}　 ·　 ${loop.round + 1} / ${ROUNDS}</em><span id="timer"></span></div>
  <div class="tip" id="tip"></div><div id="flash"></div><div id="combo"></div>
  <div class="skills"><div class="walk"><kbd>←</kbd><kbd>→</kbd> 이동　<kbd>↑</kbd> 점프</div>
  ${[
@@ -497,6 +510,7 @@ function display(m: Moments, t: number) {
           : t < 340
             ? "공격이 닿기 직전 W로 패링하세요"
             : "";
+  if (loop.past && t < 130) tip.textContent = chapterTips[chapter(loop.round)];
   if (m.frozen.some(Boolean))
     tip.textContent =
       (m.frozen[1] ? "내 시간 정지" : "상대 시간 정지") +
@@ -604,6 +618,8 @@ function drawRanges(m: Moments) {
       !!f.hit || f.wind <= 4,
     );
   });
+  if (m.assist && loop.partner)
+    outline(zone(m.assist, loop.partner.hero), "#e8a4ff", m.assist.wind < 6);
   for (const b of m.shots)
     outline(
       {
@@ -659,6 +675,7 @@ function paint(m: Moments, t: number) {
             : "도도냥";
       a.tag.classList.toggle("warn", !!m.wind);
     } else a.tag.textContent = f.guard ? "회피" : m.bonus ? "반격 ▼" : "나 ▼";
+    if (!i && m.phaseTwo && !m.wind) a.tag.textContent = "초월 · 각성";
     if (f.down)
       a.tag.textContent =
         (f.down > DOWN - 34 ? "공중" : "기상") +
@@ -669,6 +686,19 @@ function paint(m: Moments, t: number) {
     else if (f.stun > 14) a.tag.textContent = "경직";
     a.tag.classList.toggle("ready", f.parry);
   });
+  if (actors[4]) {
+    const a = actors[4],
+      f = m.assist;
+    a.tag.hidden = !f;
+    a.c.root.visible = !!f;
+    if (f) {
+      a.tag.textContent = "협공 · " + (f.wind / FPS).toFixed(1) + "초";
+      a.c.sample(f.pose, f.phase);
+      a.c.root.position.copy(pos(f.x, f.y, -0.48));
+      a.c.root.rotation.y = (f.dir * Math.PI) / 2;
+      place(a.tag, pos(f.x, f.y + 3.05));
+    }
+  }
   m.ghosts.forEach((f, i) => {
     const a = actors[2 + i];
     a.c.root.visible = !!f;
@@ -762,6 +792,15 @@ function effects(m: Moments) {
   for (const { type, x, n, owner } of m.events) {
     const mine = owner === 1;
     switch (type) {
+      case "awaken":
+        pulse("초월　·　모든 기억이 깨어납니다");
+        fx.spawn("witch_magic_burst", pos(x, 1), 5);
+        sound(120, 0.8, 940);
+        break;
+      case "crack":
+        pulse(mine ? "방어 붕괴 · 패링 3회 실패" : "상대 방어 붕괴");
+        impact(x, 1, 2);
+        break;
       case "time":
         pulse((mine ? "나" : "과거의 나") + "　·　" + powers[n]);
         fx.spawn("witch_cast_glow", pos(x, 1), 4);
@@ -886,6 +925,8 @@ function effects(m: Moments) {
 function result() {
   const win = loop.won,
     final = win && loop.round === ROUNDS - 1;
+  const all = [...archive, loop],
+    nextFoe = win && !final ? challenger(all) : undefined;
   const reason =
     loop.hp === 0
       ? loop.enemyHP === 0
@@ -897,14 +938,14 @@ function result() {
   panel(
     final ? "victory" : "result",
     `<div class="caption">${final ? "ALL DUELS CLEARED" : win ? "VICTORY" : "DEFEAT"}　 /　 ${String(loop.round + 1).padStart(2, "0")}</div>
- <h2>${final ? "서른 번째 결투에서 승리했습니다" : win ? (loop.past ? "과거의 나를 넘어섰습니다" : "이제 자리를 바꿉니다") : reason}</h2>
+ <h2>${final ? "마지막 기억을 넘어섰습니다" : win ? (loop.past ? "과거의 나를 넘어섰습니다" : "이제 자리를 바꿉니다") : reason}</h2>
  <p>${(loop.t / FPS).toFixed(2)}초　·　내 체력 ${loop.hp}　·　상대 체력 ${loop.enemyHP}　·　패링 ${loop.parries}회　·　완벽 회피 ${loop.dodges}회</p>
  <section class="report"><header>MEMORY　/　행동 분석　　<span>간파당함 ${loop.reads}　 ·　 예측 격파 ${loop.breaks}　 ·　 정밀 패링 ${loop.perfects}</span></header>
  <div>${loop.analysis.map((r) => `<button data-tick="${r.tick}" ${r.tick < 0 ? "disabled" : ""} class="${r.trained ? "learned" : ""}"><b>${r.name}</b><strong>${r.total ? Math.round((100 * r.hits) / r.total) + "%" : "—"}</strong><i style="--w:${r.total ? (100 * r.hits) / r.total : 0}%"></i><small>${r.hits} / ${r.total}　${r.trained ? "습득" : r.tick >= 0 ? "▶" : "관찰 중"}</small></button>`).join("")}</div>
  <footer>행동을 누르면 해당 장면을 재생합니다　·　금색은 ${win ? "학습한" : "발견한"} 습관입니다</footer></section>
- <p>${final ? "모든 결투를 다시 볼 수 있습니다." : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 방금 이긴 ${names[loop.hero]}가 상대입니다.<br>익힌 습관　·　${describe(loop.record().style)}　 /　 상대 공격력 +${Math.round((loop.round + 1) * 1.1)}%` : loop.past ? "같은 상대도 내 움직임에 따라 다르게 싸웁니다. 패링 후 반격을 노려보세요." : "Q를 세 번 눌러 상대를 띄우고, 무적이 풀리면 R로 필살기를 사용하세요."}</p>
+ <p>${final ? `서른 번의 승리, ${all.reduce((n, d) => n + d.losses, 0)}번의 패배. 과거의 나는 더 이상 앞을 막지 않습니다.<br>정밀 패링 ${all.reduce((n, d) => n + d.perfects, 0)}회　·　예측 격파 ${all.reduce((n, d) => n + d.breaks, 0)}회　·　모든 승리 기록을 다시 볼 수 있습니다.` : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 상대 · ${names[nextFoe!.hero]} / ${describe(nextFoe!.style)}<br>${chapterTips[chapter(loop.round + 1)]}　 /　 상대 공격력 +${Math.round((loop.round + 1) * 1.1)}%` : loop.past ? "같은 상대도 내 움직임에 따라 다르게 싸웁니다. 패링 후 반격을 노려보세요." : "Q를 세 번 눌러 상대를 띄우고, 무적이 풀리면 R로 필살기를 사용하세요."}</p>
  <div class="row"><button id="review">▷ 결투 다시 보기</button>${win && !final ? `<button id="redo">기록 다시 쓰기　Enter</button>` : ""}</div>
- ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="powerPick">${powers.map((v, i) => `<button data-power="${i}">${v}</button>`).join("")}</div><div id="explain"></div><div class="next">${regions[Math.floor((loop.round + 1) / 10)]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="sword">1　검사</button><button class="gold" id="mage">2　마녀</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
+ ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="powerPick">${powers.map((v, i) => `<button data-power="${i}">${v}</button>`).join("")}</div><div id="explain"></div><div class="next">${chapters[chapter(loop.round + 1)]}　 ·　 ${regions[Math.floor((loop.round + 1) / 10)]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="sword">1　검사</button><button class="gold" id="mage">2　마녀</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
  <button id="back">처음으로</button>`,
   );
   overlay
@@ -1048,7 +1089,7 @@ window.addEventListener("blur", () => {
   if (mode === "fight") pause();
 });
 function advance(dt: number, draw = true) {
-  if (mode === "fight" && draw && freeze > 0) {
+  if ((mode === "fight" || mode === "rewind") && draw && freeze > 0) {
     const heldTime = Math.min(dt, freeze);
     freeze -= heldTime;
     dt -= heldTime;
@@ -1068,11 +1109,25 @@ function advance(dt: number, draw = true) {
       if (loop.done) {
         if (draw) paint(m, frame);
         if (loop.won) {
+          if (draw && !reduced.matches) {
+            $("world").animate(
+              [
+                { transform: "scale(1)" },
+                { transform: "scale(1.13)", offset: 0.35 },
+                { transform: "scale(1)" },
+              ],
+              550,
+            );
+            freeze = 0.26;
+          }
           panel("rewind");
           sound(1200, 1.4, 65, 0.09);
           fx.update(10);
           labels.querySelectorAll(".pop").forEach((el) => el.remove());
-        } else result();
+        } else {
+          defeats[loop.round]++;
+          result();
+        }
         return;
       }
     }
@@ -1118,6 +1173,18 @@ async function boot() {
   if (testing) {
     Object.assign(window, {
       testLoop: {
+        finalFixture() {
+          const first = archive[0];
+          archive = Array.from({ length: ROUNDS - 1 }, () => first);
+          begin(ROUNDS - 1);
+          loop.enemyHP = 5;
+          loop.fighters[0].f.x = 1;
+          // Hold the opponent in range until the fixture's finishing strike.
+          loop.fighters[0].stun = 205;
+          loop.fighters[0].cd = 400;
+          loop.fighters[0].parryCD = 400;
+          loop.fighters[1].f.x = 0;
+        },
         renderImpact() {
           effects(loop.history[frame]);
           fx.update(0.033);

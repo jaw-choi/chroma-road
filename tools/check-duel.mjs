@@ -119,6 +119,29 @@ try {
   assert.equal(retry.round, 1);
   assert.ok(retry.x < second.x);
   await shot("rematch");
+  await p.evaluate(() => window.testLoop.finalFixture());
+  await step(2.8);
+  await shot("assist");
+  await k.press("r");
+  let end = await step(0.65);
+  if (end.mode === "fight") {
+    for (let i = 0; i < 24 && end.mode === "fight"; i++) {
+      await k.press("q");
+      end = await step(0.3);
+    }
+  }
+  assert.equal(end.mode, "rewind");
+  assert.equal((await step(2)).mode, "victory");
+  assert.equal(await p.locator("#collection option").count(), 30);
+  await shot("ending");
+  await p.goto(url);
+  await p.waitForSelector("#start");
+  await k.press("Enter");
+  await p.waitForFunction(() =>
+    document.querySelector("#timer")?.textContent?.endsWith("s"),
+  );
+  await k.press("Escape");
+  await p.waitForSelector("#continue");
   assert.deepEqual(errors, []);
   console.log(
     "PASS offline Chrome: parry, reflection, pause, win, recorded replay, position swap, defeat and rematch",
