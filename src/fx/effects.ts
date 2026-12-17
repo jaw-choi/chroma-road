@@ -86,6 +86,12 @@ export class Effects {
     );
   }
 
+  /** 모든 시트를 한 번씩 띄운다: 첫 사용 때 멈추지 않게 GPU에 미리 올리는 용도 */
+  warm(pos: THREE.Vector3) {
+    for (const id of this.base.keys()) this.spawn(id, pos, 1);
+    this.spawn("dust_puff", pos, 1, { flat: true });
+  }
+
   /** 이펙트 하나. dur는 반복 시트의 유지 시간(없으면 한 바퀴) */
   spawn(id: FxId, pos: THREE.Vector3, size: number, opts: { flat?: boolean; dur?: number; tint?: number; vel?: THREE.Vector3; end?: FxId; endSize?: number } = {}) {
     const src = this.base.get(id);

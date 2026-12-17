@@ -350,6 +350,38 @@ function clear() {
   labels.innerHTML = "";
   fx.update(10);
 }
+// Draw every material variant once behind the loading screen: compiling a shader
+// on first use froze the fight for about half a second.
+function warmUp() {
+  clear();
+  arena(0);
+  maps.forEach((map) => (map.visible = true));
+  for (const [i, id] of [0, 1, 2, 0, 1, 2].entries()) {
+    const a = actor(id, null, "you", "");
+    a.c.root.position.copy(pos((i % 3) * 2 - 2, 0, i < 3 ? 0 : 1.5));
+    if (i > 2)
+      for (const m of a.disposed) {
+        m.transparent = true;
+        m.opacity = 0.24;
+        m.depthWrite = false;
+      }
+    a.shadow.position.copy(a.c.root.position);
+    actors.push(a);
+  }
+  for (const material of [...orb, ...halos]) {
+    const o =
+      material instanceof T.SpriteMaterial
+        ? new T.Sprite(material)
+        : new T.Mesh(ball, material);
+    o.position.copy(pos(0, 1));
+    group.add(o);
+  }
+  fx.warm(pos(0, 1));
+  renderer.render(scene, cam);
+  // Disposing the last user of a program deletes it, so keep these materials.
+  actors.forEach((a) => (a.disposed.length = 0));
+  clear();
+}
 function setScene() {
   clear();
   arena(loop.region);
@@ -1451,6 +1483,7 @@ async function boot() {
     fx.load(),
   ]);
   scene.add(...maps);
+  warmUp();
   title();
   if (testing) {
     Object.assign(window, {
