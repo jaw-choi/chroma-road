@@ -61,7 +61,7 @@ export const JUGGLE = {
   popPush: 0.025,
   gravity: 16,
   lie: 36, // ticks lying after landing, still hittable
-  gauge: 125, // hidden wake-up gauge: damage in one combo before a forced escape...
+  gauge: 125, // wake-up gauge: damage in one combo before a forced escape...
   gaugeShare: 0.36, // ...or this share of the target's max health, whichever is lower
   escapeInv: 40,
   riseInv: 16,
@@ -92,12 +92,14 @@ export type Input = {
   heavy?: boolean;
   parry?: boolean;
   time?: boolean;
+  skip?: boolean; // debug: win this duel now (recorded, so saves still replay)
 };
 export type Frame = {
   z:number; yaw?:number; air?:"slam"|"dive"; sprint?: boolean;
   move?: "launch" | "heavy";
   aim?: { x: number; z: number }; // witch S / D: marked spot
   escape?: boolean;
+  gauge?: number; // wake-up gauge 0-1; while protected it drains to show the time left
   x: number;
   y: number;
   dir: number;
@@ -521,6 +523,8 @@ export class Duel {
       .slice()
       .reverse()
       .find((s) => s.tick <= this.t - lag);
+    // Already parrying far more often than the recorded player: stop predicting for a while.
+    const wary = this.lag(6) <= -0.15;
     if (memory && cue && cue.tick > this.lastCue) {
       this.lastCue = cue.tick;
       const kind = cue.chain === 2 ? 0 : cue.move === "dash" ? 1 : -1;
@@ -528,6 +532,7 @@ export class Duel {
         kind >= 0 &&
         memory[kind].trained &&
         a.parryCD <= 16 &&
+        !wary &&
         !this.forecast
       ) {
         const flight = this.hero
@@ -542,6 +547,7 @@ export class Duel {
     }
     if (
       memory?.[2].trained &&
+      !wary &&
       !this.forecast &&
       d < 3.8 &&
       a.parryCD <= 0 &&
@@ -591,16 +597,19 @@ export class Duel {
       const pressure = this.observed.length >= 3 ? 0.17 : 0;
       if (
         this.random() <
-          Math.min(
-            0.7,
-            0.17 + pressure + 0.14 * weight("parry") + 0.005 * this.round,
+          Math.max(
+            0.05,
+            Math.min(
+              0.75,
+              0.17 + pressure + 0.14 * weight("parry") + 0.005 * this.round + 3 * this.lag(6),
+            ),
           ) &&
         a.parryCD <= 0
       ) {
         cmd.parry = true;
         return cmd;
       }
-      if (this.random() < 0.18 * weight("dash") + 0.1 && a.dash <= 0) {
+      if (this.random() < 0.18 * weight("dash") + 0.1 + 3 * this.lag(5) && a.dash <= 0) {
         cmd.dash = true;
         cmd.move = Math.abs(f.x) > 5.5 ? toward : -toward;
         return cmd;
@@ -624,7 +633,7 @@ export class Duel {
       if (
         d > reach + 3 &&
         a.dash <= 0 &&
-        this.random() < 0.12 * weight("dash") + 0.03
+        this.random() < 0.12 * weight("dash") + 0.03 + this.lag(5)
       ) {
         cmd.dash = true;
         this.direction = toward;
@@ -998,6 +1007,9 @@ export class Duel {
     a.f.pose =
       a.hero === 2 ? "peru_hit" : a.hero ? "witch_hit" : "swordsman_hit";
   }
+  private gaugeLimit(owner: number) {
+    return Math.min(JUGGLE.gauge, JUGGLE.gaugeShare * (owner ? this.maxHp : this.maxEnemy));
+  }
   private contact(
     owner: number,
     base: number,
@@ -1120,10 +1132,9 @@ export class Duel {
     }
     this.event(owner ? "damage" : "hurt", f.x, n, owner);
     if (heavy) this.event("heavy", f.x, n, owner);
-    // Hidden wake-up gauge: enough damage in one combo forces an escape.
+    // Wake-up gauge: enough damage in one combo forces an escape.
     def.gauge += n;
-    const limit = Math.min(JUGGLE.gauge, JUGGLE.gaugeShare * (owner ? this.maxEnemy : this.maxHp));
-    if (def.gauge >= limit && !def.escape) {
+    if (def.gauge >= this.gaugeLimit(1 - owner) && !def.escape) {
       def.gauge = 0;
       def.escape = true;
       if (!def.juggled && def.down <= 0) {
@@ -1348,6 +1359,14 @@ export class Duel {
       this.fighters[0].skill = 0;
       this.fighters[0].dash = 0;
     }
+    if (input.skip) this.enemyHP = 0;
+    this.fighters.forEach((a, i) => {
+      a.f.gauge = a.escape
+        ? 1
+        : a.safe > 0
+          ? Math.min(1, a.safe / JUGGLE.escapeInv)
+          : Math.min(1, a.gauge / this.gaugeLimit(i));
+    });
     if (this.t - this.lastHit > 63) this.combo = 0;
     const [enemy, me] = this.fighters;
     const m: Moments = {

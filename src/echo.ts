@@ -159,8 +159,17 @@ let speed = 1,
   lastBattle: Duel;
 const keys = new Set<string>(),
   portraits = [knight, witch];
+// Debug: the ` key shows a button that wins the current duel and opens the next one.
+let debug = false,
+  skipping = false;
+function skip() {
+  if (mode === "fight") skipping = true;
+  else if (mode === "result" && loop.won) next();
+  else if (mode === "result") begin(loop.round);
+}
 function buttons() {
-  controls.innerHTML = `<button id="mute">${muted ? "소리 끔" : "소리 켬"}　M</button>${mode === "fight" ? '<button id="stop">Ⅱ　Esc</button>' : ""}`;
+  controls.innerHTML = `<button id="mute">${muted ? "소리 끔" : "소리 켬"}　M</button>${mode === "fight" ? '<button id="stop">Ⅱ　Esc</button>' : ""}${debug ? '<button id="skip">DEBUG　다음 결투　N</button>' : ""}`;
+  if ($("skip")) $("skip").onclick = skip;
   $("mute").onclick = () => {
     muted = !muted;
     buttons();
@@ -247,7 +256,7 @@ function pause() {
   panel(
     "pause",
     `<div class="caption">TIME SUSPENDED</div><h2>시간 정지</h2>
- <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>X를 세 번 누르면 3타째에 상대가 떠오릅니다(에어본). 떠 있거나 쓰러진 상대도 맞습니다. 연속으로 많이 맞으면 깜빡이며 일어나고 잠시 무적입니다.<br>맞은 쪽은 경직 동안 움직일 수 없습니다.<br>C로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 백스텝으로 피한 뒤 다음 공격 피해가 80% 증가합니다.<br>가까이에서 공격 중인 상대를 치면 COUNTER(+35%), 등을 보인 상대를 치면 BACK ATTACK(+25%)입니다.<br>A · ${powers[0]}　${details[0]}　·　쿨타임 ${CD.time / FPS}초${loop.past ? "　/　상대도 되감기를 씁니다" : ""}</p>
+ <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>X를 세 번 누르면 3타째에 상대가 떠오릅니다(에어본). 떠 있거나 쓰러진 상대도 맞습니다. 머리 위 노란 게이지가 가득 차면 일어나며 잠시 무적입니다. 흰색으로 줄어드는 동안은 물러나세요.<br>맞은 쪽은 경직 동안 움직일 수 없습니다.<br>C로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 백스텝으로 피한 뒤 다음 공격 피해가 80% 증가합니다.<br>가까이에서 공격 중인 상대를 치면 COUNTER(+35%), 등을 보인 상대를 치면 BACK ATTACK(+25%)입니다.<br>A · ${powers[0]}　${details[0]}　·　쿨타임 ${CD.time / FPS}초${loop.past ? "　/　상대도 되감기를 씁니다" : ""}</p>
  <p>← → ↑ ↓ 이동　·　← → 두 번 달리기　·　Space 점프　·　X 공격(공중: 내려 공격)　·　Z 백스텝　·　C 패링　·　S 띄우기　·　D 강공격　·　F 필살기　(마녀는 S 얼음 기둥 · D 운석)</p>
  <div class="row"><button id="quit">처음으로</button><button id="retry">재도전</button><button class="gold" id="continue">계속하기　Esc</button></div>`,
   );
@@ -262,6 +271,7 @@ type Actor = {
   tag: HTMLElement;
   shadow: T.Mesh;
   shield: HTMLElement;
+  gauge: HTMLElement;
   disposed: T.MeshStandardMaterial[];
 };
 
@@ -326,12 +336,13 @@ function actor(id: number, tint: string | null, cls: string, txt: string) {
   group.add(c.root, shadow);
   const tag = label(cls, txt);
   if (tint) tag.style.color = tint;
-  return { c, tag, shadow, disposed, shield: label("parryShield") };
+  return { c, tag, shadow, disposed, shield: label("parryShield"), gauge: label("wake", "<i></i>") };
 }
 function release(a: Actor) {
   group.remove(a.c.root, a.shadow);
   a.tag.remove();
   a.shield.remove();
+  a.gauge.remove();
   a.disposed.forEach((m) => m.dispose());
   a.c.root.traverse((o) => {
     if (o instanceof T.SkinnedMesh) o.skeleton.dispose();
@@ -402,7 +413,7 @@ function setScene() {
     actors.push(actor(loop.partner.hero, "#db75ff", "rival", "협공"));
   for (const a of actors.slice(2)) {
     a.shadow.visible = a.c.root.visible = false;
-    a.tag.hidden = a.shield.hidden = true;
+    a.tag.hidden = a.shield.hidden = a.gauge.hidden = true;
     for (const m of a.disposed) {
       m.transparent = true;
       // Rewind echoes (2, 3) stay faint; the boss's assist (4) is a real attacker.
@@ -609,7 +620,9 @@ function display(m: Moments, t: number) {
               : "S 얼음 기둥으로 띄우고 X로 이어 맞히기　·　D 운석은 느리지만 강합니다"
             : t < 620
               ? "맞기 직전 C로 패링, Z로 백스텝. 맞는 동안에는 움직일 수 없습니다."
-              : "바닥의 청록색은 내 공격 범위, 붉은색은 상대 범위　·　↑ ↓로 비켜서면 피합니다"
+              : t < 800
+                ? "머리 위 노란 게이지가 차면 상대가 무적으로 일어납니다　·　차기 전에 몰아치고, 흰색이면 빠지세요"
+                : "바닥의 청록색은 내 공격 범위, 붉은색은 상대 범위　·　↑ ↓로 비켜서면 피합니다"
         : t < 300
           ? `상대가 익힌 습관　·　${learnt(loop.past) || describe(loop.past.style)}`
           : t < 420
@@ -786,6 +799,13 @@ function paint(m: Moments, t: number) {
     a.shadow.scale.set(0.55, 0.38, 1).multiplyScalar(!i && loop.boss ? BOSS_SCALE : 1);
     const overlap = Math.abs(m.units[0].x - m.units[1].x) < 1.25 && Math.abs((m.units[0].z ?? 0) - (m.units[1].z ?? 0)) < 0.9;
     place(a.tag, pos(f.x, f.y + 2.22 + (!i && overlap ? 0.58 : 0), z));
+    // Yellow: fills as a combo lands; white: protected, drains until it can be hit again.
+    a.gauge.hidden = !f.gauge;
+    if (f.gauge) {
+      a.gauge.classList.toggle("safe", !!f.escape);
+      (a.gauge.firstElementChild as HTMLElement).style.width = f.gauge * 100 + "%";
+      place(a.gauge, pos(f.x, f.y + 2.22 + (!i && overlap ? 0.58 : 0), z));
+    }
     if (!i) {
       a.tag.textContent = m.wind
         ? "!　" + (m.wind / FPS).toFixed(1) + "s"
@@ -1391,6 +1411,10 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
   const i = e.key === "1" ? 0 : e.key === "2" ? 1 : -1;
   if (e.code === "KeyM") $("mute")?.click();
+  else if (e.code === "Backquote" && mode !== "loading" && mode !== "replay") {
+    debug = !debug;
+    buttons();
+  } else if (debug && e.code === "KeyN") skip();
   else if (mode === "home") {
     if (e.code === "KeyC" && records.length) resume();
     else if (i >= 0) select(i);
@@ -1453,7 +1477,8 @@ function advance(dt: number, draw = true) {
   if (mode === "fight") {
     while (acc >= 1 && mode === "fight") {
       acc--;
-      const command = input();
+      const command = { ...input(), skip: skipping };
+      skipping = false;
       commands.push(encode(command));
       const m = loop.step(command);
       frame = loop.t - 1;
@@ -1466,6 +1491,7 @@ function advance(dt: number, draw = true) {
         if (draw) paint(m, frame);
         if (loop.won) {
           saveVictory();
+          if (command.skip && loop.round < ROUNDS - 1) return next();
           if (draw && !reduced.matches) {
             $("world").animate(
               [

@@ -1216,3 +1216,21 @@ select:focus-visible,
   font-style: normal;
   opacity: 0.8;
 }
+.wake {
+  position: absolute;
+  width: 6cqw;
+  height: 0.62cqw;
+  transform: translate(-50%, 25%);
+  border: 1px solid #1d1503;
+  border-radius: 0.3cqw;
+  background: #1d1503c9;
+  overflow: hidden;
+}
+.wake i {
+  display: block;
+  height: 100%;
+  background: #ffd21f;
+}
+.wake.safe i {
+  background: #fff;
+}

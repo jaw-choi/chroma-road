@@ -188,6 +188,7 @@ try {
   }
   assert.deepEqual(await opening(), ["COUNTER!"]);
   await shot("counter");
+  assert.ok(await p.locator(".wake:visible").count(), "wake-up gauge shows over a struck fighter");
   await step(0.8);
   await p.evaluate(() => window.testLoop.calm());
   const thrown = (await step(0)).units[0].x;
@@ -287,6 +288,26 @@ try {
   assert.equal((await step(2)).mode, "victory");
   assert.equal(await p.locator("#collection option").count(), 12);
   await shot("ending");
+  // Debug: ` shows the button, N skips to the next duel all the way to the ending.
+  await p.evaluate(() => localStorage.clear());
+  await p.goto(url + "?selftest");
+  await p.waitForSelector("#start");
+  await k.press("Enter");
+  assert.equal(await p.locator("#skip").count(), 0);
+  await k.press("Backquote");
+  await p.click("#skip");
+  let jump = await step(1 / 60);
+  assert.equal(jump.round, 1);
+  for (let r = 2; r < 12; r++) {
+    await k.press("n");
+    jump = await step(2 / 60);
+    assert.equal(jump.round, r);
+  }
+  await shot("skip");
+  await k.press("n");
+  await step(1 / 60);
+  assert.equal((await step(2)).mode, "victory");
+  await p.evaluate(() => localStorage.clear());
   await p.goto(url);
   await p.waitForSelector("#start");
   await k.press("Enter");

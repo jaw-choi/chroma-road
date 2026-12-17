@@ -168,6 +168,8 @@ for (const hero of [0, 1]) {
     const m = d.step(idle);
     peak = Math.max(peak, m.units[0].y);
     escaped = m.events.some((e) => e.type === "escape");
+    const g = m.units[0].gauge;
+    assert.ok(escaped ? g === 1 : g > 0 && g < 1, "gauge fills until the escape");
   }
   assert.ok(d.enemyHP < hp, "juggled target takes damage");
   assert.ok(peak > 0.9, "launch lifts the target");
@@ -403,6 +405,12 @@ console.log(
   k.step({ ...idle, hit: true });
   assert.equal(k.fighters[1].pending, 0, "no input while stunned");
   // Replay encoding keeps the new keys.
+  // Debug skip wins at once and still replays from the save.
+  const skipped = new Duel(0, 0, undefined, 7);
+  const cmds = [idle, { ...idle, skip: true }];
+  for (const c of cmds) skipped.step(c);
+  assert.ok(skipped.won);
+  assert.equal(restore(parseSave(JSON.stringify([snapshot(skipped, 7, cmds.map(encode))])))[0].t, 2);
   const e = decode(encode({ ...idle, launch: true, heavy: true, depth: -1 }));
   assert.ok(e.launch && e.heavy && e.depth === -1);
 }
