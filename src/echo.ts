@@ -11,6 +11,7 @@ import { describe, habits } from "./game/imitation";
 import {
   Duel,
   powers,
+  REWIND,
   details,
   CD,
   zone,
@@ -146,8 +147,6 @@ type Mode =
   | "victory";
 
 const defeats = Array(ROUNDS).fill(0);
-let ability = 0,
-  choice = 0;
 let mode: Mode = "loading",
   hero = 0,
   loop: Duel,
@@ -193,7 +192,6 @@ function title() {
   arena(2);
   archive = [];
   defeats.fill(0);
-  ability = choice = 0;
   fixture = false;
   if (!records.length)
     try {
@@ -248,7 +246,7 @@ function pause() {
   panel(
     "pause",
     `<div class="caption">TIME SUSPENDED</div><h2>시간 정지</h2>
- <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>X를 세 번 누르면 3타째에 상대가 떠오릅니다(에어본). 떠 있거나 쓰러진 상대도 맞습니다. 연속으로 많이 맞으면 깜빡이며 일어나고 잠시 무적입니다.<br>맞은 쪽은 경직 동안 움직일 수 없습니다.<br>C로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 백스텝으로 피한 뒤 다음 공격 피해가 80% 증가합니다.<br>A · ${powers[ability]}　${details[ability]} (한 번)　/　${loop.past ? "상대 · " + powers[loop.abilities[0]] : "첫 상대는 시간 능력이 없습니다"}</p>
+ <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>X를 세 번 누르면 3타째에 상대가 떠오릅니다(에어본). 떠 있거나 쓰러진 상대도 맞습니다. 연속으로 많이 맞으면 깜빡이며 일어나고 잠시 무적입니다.<br>맞은 쪽은 경직 동안 움직일 수 없습니다.<br>C로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 백스텝으로 피한 뒤 다음 공격 피해가 80% 증가합니다.<br>A · ${powers[0]}　${details[0]}　·　쿨타임 ${CD.time / FPS}초${loop.past ? "　/　상대도 되감기를 씁니다" : ""}</p>
  <p>← → ↑ ↓ 이동　·　← → 두 번 달리기　·　Space 점프　·　X 공격(공중: 내려 공격)　·　Z 백스텝　·　C 패링　·　S 띄우기　·　D 강공격　·　F 필살기 (S·D는 검사)</p>
  <div class="row"><button id="quit">처음으로</button><button id="retry">재도전</button><button class="gold" id="continue">계속하기　Esc</button></div>`,
   );
@@ -364,8 +362,8 @@ function setScene() {
     actor(loop.hero, null, "you", "나 ▼"),
   ];
   actors.push(
-    actor(loop.enemyHero, "#ef91ff", "rival", "잔상"),
-    actor(loop.hero, "#67fff5", "you", "잔상"),
+    actor(loop.enemyHero, "#ef91ff", "rival", "되감기"),
+    actor(loop.hero, "#67fff5", "you", "되감기"),
   );
   if (loop.partner)
     actors.push(actor(loop.partner.hero, "#db75ff", "rival", "협공"));
@@ -374,12 +372,14 @@ function setScene() {
     a.tag.hidden = a.shield.hidden = true;
     for (const m of a.disposed) {
       m.transparent = true;
-      m.opacity = 0.46;
+      // Rewind echoes (2, 3) stay faint; the boss's assist (4) is a real attacker.
+      m.opacity = a === actors[4] ? 0.46 : 0.24;
       m.depthWrite = false;
     }
   }
   if (!loop.past) actors[0].c.root.scale.setScalar(1.6 / meta[2].height_m);
   if (loop.boss) actors[0].c.root.scale.multiplyScalar(BOSS_SCALE);
+  actors[2].c.root.scale.copy(actors[0].c.root.scale);
 }
 const BOSS_SCALE = 1.45;
 const foeName = () =>
@@ -408,7 +408,6 @@ function resume() {
     loop = wins.pop()!;
     archive = wins;
     hero = loop.hero;
-    ability = choice = loop.ability;
     for (const d of [...wins, loop]) defeats[d.round] = d.losses;
     frame = loop.t - 1;
     setScene();
@@ -422,8 +421,7 @@ function resume() {
 function begin(round: number) {
   seed = Math.floor(Math.random() * 4294967296);
   commands = [];
-  loop = createDuel(archive, hero, ability, defeats[round], seed);
-  choice = ability;
+  loop = createDuel(archive, hero, 0, defeats[round], seed);
   frame = 0;
   panel("fight");
   setScene();
@@ -555,18 +553,8 @@ function display(m: Moments, t: number) {
     cooldown("launch", m.launchCD, CD.launch, "준비");
     cooldown("heavy", m.heavyCD, CD.heavy, "준비");
   }
-  const wait = loop.ability === 0 ? Math.max(0, 119 - t) : 0;
-  cooldown(
-    "time",
-    wait,
-    120,
-    m.spent[1]
-      ? "소진"
-      : loop.ability === 1 && !loop.frames.slice(0, t + 1).some((f) => f.hit)
-        ? "공격 후"
-        : "준비",
-  );
-  $("timeSlot").classList.toggle("spent", m.spent[1]);
+  // Rewind needs two seconds of history, then recharges on its cooldown.
+  cooldown("time", m.spent[1] ? m.timeCD : Math.max(0, REWIND - 1 - t), m.spent[1] ? CD.time : REWIND, "준비");
   $("attackSlot").dataset.chain = String(f.chain);
   $("attackSlot").querySelector("span")!.textContent = f.chain
     ? f.chain + "타" + (m.queued ? " ›" : "")
@@ -600,7 +588,7 @@ function display(m: Moments, t: number) {
       "초";
   else if (!m.bonus && !m.spent[1] && !loop.past && t >= 120 && t < 255)
     tip.textContent =
-      "A · 되감기　/　2초 전 위치와 체력으로 한 번 복귀합니다";
+      "A · 되감기　/　희미한 잔상 자리(2초 전)로 위치와 체력이 돌아갑니다";
   if (!m.frozen.some(Boolean) && m.bonus > 0)
     tip.textContent =
       "반격 ×1.8　·　" + (Math.ceil(m.bonus / 6) / 10).toFixed(1) + "초";
@@ -787,15 +775,14 @@ function paint(m: Moments, t: number) {
       place(a.tag, pos(f.x, f.y + 3.05, f.z ?? 0));
     }
   }
+  // Rewind echoes replay where each side stood two seconds ago: A returns there.
   m.ghosts.forEach((f, i) => {
     const a = actors[2 + i];
     a.c.root.visible = !!f;
-    a.tag.hidden = !f;
     if (f) {
       a.c.sampleDuel(f);
-      a.c.root.position.copy(pos(f.x, f.y, (f.z ?? 0) + 0.45));
+      a.c.root.position.copy(pos(f.x, f.y, f.z ?? 0));
       a.c.root.rotation.y = (f.dir * Math.PI) / 2;
-      place(a.tag, pos(f.x, f.y + 2.8, f.z ?? 0));
     }
   });
   for (let i = 0; i < Math.max(projectiles.length, m.shots.length); i++) {
@@ -1130,7 +1117,7 @@ function result() {
  <footer>행동을 누르면 해당 장면을 재생합니다　·　금색은 ${win ? "학습한" : "발견한"} 습관입니다</footer></section>
  <p>${final ? `${ROUNDS}번의 승리, ${all.reduce((n, d) => n + d.losses, 0)}번의 패배. 과거의 나는 더 이상 앞을 막지 않습니다.<br>정밀 패링 ${all.reduce((n, d) => n + d.perfects, 0)}회　·　예측 격파 ${all.reduce((n, d) => n + d.breaks, 0)}회　·　모든 승리 기록을 다시 볼 수 있습니다.` : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 상대 · ${names[nextFoe!.hero]} / ${describe(nextFoe!.style)}<br>${chapterTips[chapter(loop.round + 1)]}　 /　 상대 공격력 +${Math.round((loop.round + 1) * 1.1)}%` : loop.past ? "같은 상대도 내 움직임에 따라 다르게 싸웁니다. 패링 후 반격을 노려보세요." : "X 세 번으로 띄우고 떠 있는 동안 X로 이어 치세요. 검사는 S로 다시 띄울 수 있습니다."}</p>
  <div class="row"><button id="review">▷ 결투 다시 보기</button>${win && !final ? `<button id="redo">기록 다시 쓰기　Enter</button>` : ""}</div>
- ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="powerPick">${powers.map((v, i) => `<button data-power="${i}">${v}</button>`).join("")}</div><div id="explain"></div><div class="next">${chapters[chapter(loop.round + 1)]}　 ·　 ${regions[Math.floor((loop.round + 1) / 10)]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="sword">1　검사</button><button class="gold" id="mage">2　마녀</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
+ ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="next">${chapters[chapter(loop.round + 1)]}　 ·　 ${regions[Math.floor((loop.round + 1) / 10)]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="sword">1　검사</button><button class="gold" id="mage">2　마녀</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
  <button id="back">처음으로</button>${!fixture && saveMessage ? `<span class="saved">${saveMessage}</span>` : ""}`,
   );
   overlay
@@ -1151,24 +1138,6 @@ function result() {
   if (win && !final) $("redo").onclick = () => begin(loop.round);
   $("back").onclick = title;
   if (win && !final) {
-    const options = overlay.querySelectorAll<HTMLButtonElement>("[data-power]");
-    function choose(n: number) {
-      choice = n;
-      options.forEach((el, i) => el.classList.toggle("active", n === i));
-      $("explain").textContent =
-        "← → 선택　·　A · " +
-        details[n] +
-        "　 /　 다음 적의 능력 · " +
-        powers[loop.ability];
-    }
-    options.forEach(
-      (el, i) =>
-        (el.onclick = () => {
-          el.blur();
-          choose(i);
-        }),
-    );
-    choose(choice);
     $("sword").onclick = () => next(0);
     $("mage").onclick = () => next(1);
   }
@@ -1177,7 +1146,6 @@ function result() {
 function next(i: number) {
   if (!loop.won || loop.round >= ROUNDS - 1) return;
   archive.push(loop);
-  ability = choice;
   hero = i;
   begin(loop.round + 1);
 }
@@ -1335,16 +1303,6 @@ window.addEventListener("keydown", (e) => {
       e.preventDefault();
       if (e.target instanceof HTMLButtonElement) e.target.click();
       else begin(loop.round);
-    } else if (
-      loop.won &&
-      (e.code === "ArrowLeft" || e.code === "ArrowRight")
-    ) {
-      const index =
-        (choice + (e.code === "ArrowRight" ? 1 : powers.length - 1)) %
-        powers.length;
-      overlay
-        .querySelectorAll<HTMLButtonElement>("[data-power]")
-        [index]?.click();
     } else if (i >= 0) next(i);
   } else if (mode === "fight") {
     if (FIGHT_KEYS.includes(e.code)) {
@@ -1513,6 +1471,7 @@ async function boot() {
               .getObjectsByProperty("isBone", true)
               .find((b) => /Hips$/.test(b.name))?.position.z,
             opacities: actors.map((a) => a.disposed[0]?.opacity),
+            echo: actors[3]?.c.root.visible,
             reflected: loop?.shots.some((b) => b.reflected),
             enemyHP: loop?.enemyHP,
             won: loop?.won,

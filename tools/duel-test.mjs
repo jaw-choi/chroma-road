@@ -7,12 +7,12 @@
   parseSave,
 } from "../src/game/checkpoint.ts";
 import { challenger } from "../src/game/campaign.ts";
-import { Duel, LENGTH, limits, ROUNDS, BOSS, CD } from "../src/game/duel.ts";
+import { Duel, LENGTH, limits, ROUNDS, BOSS, CD, REWIND } from "../src/game/duel.ts";
 import assert from "node:assert/strict";
 const idle = { move: 0, hit: false, skill: false, dash: false, jump: false };
 function fight(hero, round, prev, seed, plan, archive = []) {
   const d = archive.length
-    ? createDuel(archive, hero, round % 3, plan, seed)
+    ? createDuel(archive, hero, 0, plan, seed)
     : new Duel(hero, round, prev, seed);
   d.commands = [];
   d.initialSeed = seed;
@@ -216,40 +216,34 @@ for (const last of [43, 69]) {
   assert.equal(d.breaks, Number(last === 69));
 }
 console.log("PASS same learned timing, two outcomes: READ / BREAK");
-for (let power = 0; power < 3; power++) {
+{
   const d = new Duel(0, 0);
-  d.ability = power;
-  for (let i = 0; i < 145; i++) d.step({ ...idle, hit: i === 3 });
+  for (let i = 0; i < 145; i++) d.step({ ...idle, move: i < 60 ? 1 : 0, hit: i === 3 });
   // Hitstun blocks input, so wait for a free moment before casting.
   while (d.fighters[1].stun > 0 || d.fighters[1].down > 0 || d.fighters[1].juggled) d.step(idle);
-  const orig = d.history.at(-120),
+  const ready = d.history.at(-1),
+    orig = d.history.at(-REWIND),
     kept = d.history.length,
-    before = JSON.stringify(d.history),
-    first = d.step({ ...idle, time: true });
-  assert.ok(first.spent[1]);
-  if (!power) {
-    assert.equal(first.hp, orig.hp);
-    assert.equal(first.units[1].x, orig.units[1].x);
-  }
-  if (power === 1) assert.ok(first.ghosts[1]);
-  if (power === 2) assert.equal(first.frozen[0], 42);
+    before = JSON.stringify(d.history);
+  // The echo marks the exact spot a rewind would return to.
+  assert.equal(ready.ghosts[1].x, orig.units[1].x);
+  const first = d.step({ ...idle, time: true });
+  assert.ok(first.spent[1] && !first.ghosts[1]);
+  assert.equal(first.hp, orig.hp);
+  assert.equal(first.units[1].x, orig.units[1].x);
   for (let i = 0; i < 45; i++) d.step({ ...idle, time: true });
   assert.equal(JSON.stringify(d.history.slice(0, kept)), before);
-  assert.equal(
-    d.history.flatMap((m) => m.events).filter((e) => e.type === "time").length,
-    1,
-  );
-  if (power === 1)
-    assert.equal(
-      d.history.flatMap((m) => m.events).filter((e) => e.type === "slash")
-        .length,
-      2,
-    );
-  if (power === 2)
-    assert.equal(d.history.filter((m) => m.frozen[0]).length, 42);
+  const casts = () => d.history.flatMap((m) => m.events).filter((e) => e.type === "time" && e.owner === 1).length;
+  assert.equal(casts(), 1);
+  // Cooldown, not single use: ready again after CD.time.
+  while (d.history.at(-1).spent[1]) d.step(idle);
+  assert.ok(d.history.at(-1).ghosts[1]);
+  while (d.fighters[1].stun > 0 || d.fighters[1].down > 0) d.step(idle);
+  d.step({ ...idle, time: true });
+  assert.equal(casts(), 2);
 }
 assert.equal(tape.ability, 0);
-console.log("PASS three single-use powers and immutable replay history");
+console.log("PASS rewind echo marks the return spot, cooldown reuse and immutable replay history");
 const raw = JSON.stringify(
   wins.map((d) => snapshot(d, d.initialSeed, d.commands)),
 );

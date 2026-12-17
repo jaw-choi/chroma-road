@@ -18,16 +18,15 @@ export const BOSS = {
   assistAt: 2 / 3,
   awakenAt: 1 / 3,
 };
-export const powers = ["되감기", "잔상", "시간 정지"];
-export const details = [
-  "2초 전의 위치와 체력으로 복귀",
-  "직전 공격을 0.4초 뒤 다시 발동",
-  "상대와 상대 탄환을 0.7초간 정지",
-];
+export const powers = ["되감기"];
+export const details = ["2초 전 위치와 체력으로 복귀 (잔상이 돌아갈 자리)"];
+// A rewind: jump back REWIND ticks, then wait CD.time before the next one.
+export const REWIND = 120;
 export const limits = [270, 225, 260];
 export const CD = {
   q: [20, 23, 46],
   parry: 54,
+  time: 900,
   dash: 36, // Z backstep
   skill: 360, // F ultimate
   launch: 240, // S launcher
@@ -127,6 +126,7 @@ export type Moments = {
   assist?: Frame;
   phaseTwo: boolean;
   spent: boolean[];
+  timeCD: number;
   frozen: number[];
   ghosts: (Frame | null)[];
   shots: Shot[];
@@ -294,12 +294,10 @@ export class Duel {
   lastHit = -100;
   classic=false;
   ability = 0;
-  spent = [false, false];
+  timeCD = [0, 0];
   frozen = [0, 0];
   // Timing compatibility only while reconstructing pre-removal archives.
   legacyDelay?: number[];
-  copies: (Frame | null)[] = [null, null];
-  echoDelay = [0, 0];
   get abilities() {
     return [this.past?.ability ?? 0, this.ability];
   }
@@ -408,15 +406,8 @@ export class Duel {
       a = this.fighters[0],
       f = a.f,
       cmd = neutral();
-    if (!this.spent[0] && this.t > 125) {
-      const power = this.abilities[0],
-        past = this.history.at(-120)!;
-      cmd.time =
-        power === 0
-          ? past.enemyHP - this.enemyHP >= 30
-          : power === 1
-            ? !!this.history.at(-2)?.units[0].hit
-            : Math.abs(f.x - this.fighters[1].f.x) < 4.1;
+    if (this.timeCD[0] <= 0 && this.t > REWIND + 5) {
+      cmd.time = this.history.at(-REWIND)!.enemyHP - this.enemyHP >= 30;
       if (cmd.time) return cmd;
     }
     if (a.down > 0 || a.juggled || a.stun > 0 || a.window > 0 || a.back > 0) return cmd;
@@ -1062,30 +1053,17 @@ export class Duel {
     }
   }
   private cast(owner: number) {
-    const a = this.fighters[owner],
-      kind = this.abilities[owner];
-    if (this.spent[owner] || this.frozen[owner] > 0 || a.down || a.stun) return;
-    if (kind === 0) {
-      const back = this.history.at(-120);
-      if (!back) return;
-      if (owner) this.hp = back.hp;
-      else this.enemyHP = back.enemyHP;
-      a.f = { ...a.f, x: back.units[owner].x,z:back.units[owner].z, y: back.units[owner].y };
-      a.airTicks=a.vx = a.vy = a.pending = a.lock = a.buffered = a.chain = a.down = a.back = 0;
-      a.juggled = a.rooted = a.escape = false;
-    } else if (kind === 1) {
-      const strike = this.history
-        .slice()
-        .reverse()
-        .find((m) => m.units[owner].hit);
-      if (!strike) return;
-      this.copies[owner] = { ...strike.units[owner] };
-      this.echoDelay[owner] = 24;
-    } else if (kind === 2) this.frozen[1 - owner] = 42;
-    else if (this.legacyDelay) this.legacyDelay[owner] = 300;
-    else return;
-    this.spent[owner] = true;
-    this.event("time", a.f.x, kind, owner);
+    const a = this.fighters[owner];
+    if (this.timeCD[owner] > 0 || this.frozen[owner] > 0 || a.down || a.stun) return;
+    const back = this.history.at(-REWIND);
+    if (!back) return;
+    if (owner) this.hp = back.hp;
+    else this.enemyHP = back.enemyHP;
+    a.f = { ...a.f, x: back.units[owner].x,z:back.units[owner].z, y: back.units[owner].y };
+    a.airTicks=a.vx = a.vy = a.pending = a.lock = a.buffered = a.chain = a.down = a.back = 0;
+    a.juggled = a.rooted = a.escape = false;
+    this.timeCD[owner] = CD.time;
+    this.event("time", a.f.x, 0, owner);
   }
   step(input: Input) {
     if (this.done) throw Error("Duel finished");
@@ -1154,12 +1132,6 @@ export class Duel {
       this.attack(0);
       this.attack(1);
     }
-    for (const i of [0, 1]) {
-      if (!this.frozen[i] && this.copies[i] && --this.echoDelay[i] === 0) {
-        this.attack(i, this.copies[i]!);
-        this.copies[i] = null;
-      }
-    }
     let assist: Frame | undefined;
     // The boss summons its echo partner only after losing a third of its health.
     const assistReady =
@@ -1221,8 +1193,12 @@ export class Duel {
       units: [past, now],
       assist,
       phaseTwo: this.phaseTwo,
-      ghosts: this.copies.slice(),
-      spent: this.spent.slice(),
+      // Rewind echoes: where each side would land if it rewound now (shown only when ready).
+      ghosts: [0, 1].map((i) =>
+        (i || this.past) && this.timeCD[i] <= 0 ? (this.history.at(1 - REWIND)?.units[i] ?? null) : null,
+      ),
+      spent: this.timeCD.map((c) => c > 0),
+      timeCD: this.timeCD[1],
       frozen: this.frozen.slice(),
       shots: this.shots.map((b) => ({ ...b })),
       events: this.events,
@@ -1244,6 +1220,7 @@ export class Duel {
     };
     for (const i of [0, 1]) {
       if (this.frozen[i]) this.frozen[i]--;
+      if (this.timeCD[i] > 0) this.timeCD[i]--;
       if (this.legacyDelay?.[i]) this.legacyDelay[i]--;
     }
     this.history.push(m);

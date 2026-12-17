@@ -174,12 +174,6 @@ try {
   await k.press("c");
   await p.waitForSelector("#review");
   assert.ok(await p.locator(".learned").count());
-  assert.equal(await p.locator(".powerPick button").count(), 3);
-  await k.press("ArrowLeft");
-  assert.equal(
-    await p.locator(".powerPick .active").getAttribute("data-power"),
-    "2",
-  );
   await p.click("#sword");
   const second = await step(1.35);
   assert.equal(second.start, first.opponentStart);
@@ -187,9 +181,16 @@ try {
   await shot("duel");
   await p.evaluate(() => window.testLoop.calm());
   for (let i = 0; i < 30 && (await step(0)).units[1].stun > 0; i++) await step(2 / 60);
+  // A rewinds to the faint echo: it is visible while ready and hides on cooldown.
+  // Two seconds of history before the first echo; walk so the echo trails behind.
+  await k.down("ArrowLeft");
+  await step(1.2);
+  await k.up("ArrowLeft");
+  for (let i = 0; i < 30 && (await step(0)).units[1].stun > 0; i++) await step(2 / 60);
+  assert.ok((await step(0)).echo, "rewind echo shows the return spot");
+  await shot("echo");
   await k.press("a");
-  await step(0.1);
-  assert.match(await p.innerText("#tip"), /상대 시간 정지/);
+  assert.ok(!(await step(0.1)).echo, "echo hides while rewind recharges");
   await shot("time");
   const loss = await step(36);
   assert.ok(!loss.won);
