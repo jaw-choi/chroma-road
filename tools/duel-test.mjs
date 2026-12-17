@@ -3,10 +3,11 @@
   snapshot,
   restore,
   encode,
+  decode,
   parseSave,
 } from "../src/game/checkpoint.ts";
 import { challenger } from "../src/game/campaign.ts";
-import { Duel, LENGTH, limits, ROUNDS, BOSS } from "../src/game/duel.ts";
+import { Duel, LENGTH, limits, ROUNDS, BOSS, CD } from "../src/game/duel.ts";
 import assert from "node:assert/strict";
 const idle = { move: 0, hit: false, skill: false, dash: false, jump: false };
 function fight(hero, round, prev, seed, plan, archive = []) {
@@ -147,26 +148,37 @@ for (const hero of [0, 1]) {
       ? ["witch_cast_a", "witch_cast_b", "witch_holy_blaze"]
       : ["sword_a", "sword_b", "sword_c"],
   );
-  assert.equal(d.fighters[0].f.down, 60);
+  // The third hit launches: the target is airborne but still hittable (juggle).
+  assert.ok(d.fighters[0].juggled);
   const hp = d.enemyHP;
-  for (let t = 1; t <= 60; t++) {
+  const shoot = () => {
     const f = d.fighters[0].f;
-    d.shots.push({
-      owner: 1,
-      x: f.x - 0.195,
-      y: f.y + 1,
-      dir: 1,
-      life: 2,
-      reflected: false,
-      finisher: false,
-    });
+    d.shots.push({ owner: 1, x: f.x - 0.195, y: f.y + 1, z: f.z, dir: 1, life: 2, reflected: false, finisher: false });
+  };
+  let escaped = false,
+    peak = 0;
+  for (let t = 0; t < 240 && !escaped; t++) {
+    if (t % 6 === 0) shoot();
     const m = d.step(idle);
-    assert.equal(m.units[0].down, 60 - t);
-    if (t === 17) assert.ok(m.units[0].y > 1.7);
-    if (t === 35) assert.equal(m.units[0].y, 0);
-    if (t < 60) assert.equal(m.enemyHP, hp);
+    peak = Math.max(peak, m.units[0].y);
+    escaped = m.events.some((e) => e.type === "escape");
   }
-  assert.ok(d.enemyHP < hp);
+  assert.ok(d.enemyHP < hp, "juggled target takes damage");
+  assert.ok(peak > 0.9, "launch lifts the target");
+  assert.ok(escaped, "hidden wake-up gauge forces an escape");
+  // After the escape the target cannot be hit until it is back on its feet and protected.
+  const locked = d.enemyHP;
+  let rose = false;
+  for (let t = 0; t < 120 && !rose; t++) {
+    shoot();
+    rose = d.step(idle).events.some((e) => e.type === "rise");
+  }
+  for (let t = 0; t < 30; t++) {
+    shoot();
+    d.step(idle);
+  }
+  assert.ok(rose);
+  assert.equal(d.enemyHP, locked);
 }
 const whiff = new Duel(0, 0);
 for (let i = 0; i < 80; i++)
@@ -175,7 +187,7 @@ assert.equal(whiff.enemyHP, whiff.maxEnemy);
 assert.equal(whiff.fighters[0].f.down, 0);
 assert.ok(guard.history.some((m) => m.units[0].stun >= 39));
 console.log(
-  "PASS three independent taps, both hero finishers, airborne, invulnerability, wake-up on tick 60 and parry recoil",
+  "PASS three independent taps, finisher launches, juggle damage, hidden wake-up gauge escape and parry recoil",
 );
 import { analyze, learn } from "../src/game/imitation.ts";
 const actions = [0, 20, 43, 100, 120, 143].map((tick, i) => ({
@@ -208,7 +220,10 @@ for (let power = 0; power < 3; power++) {
   const d = new Duel(0, 0);
   d.ability = power;
   for (let i = 0; i < 145; i++) d.step({ ...idle, hit: i === 3 });
-  const orig = d.history[25],
+  // Hitstun blocks input, so wait for a free moment before casting.
+  while (d.fighters[1].stun > 0 || d.fighters[1].down > 0 || d.fighters[1].juggled) d.step(idle);
+  const orig = d.history.at(-120),
+    kept = d.history.length,
     before = JSON.stringify(d.history),
     first = d.step({ ...idle, time: true });
   assert.ok(first.spent[1]);
@@ -219,7 +234,7 @@ for (let power = 0; power < 3; power++) {
   if (power === 1) assert.ok(first.ghosts[1]);
   if (power === 2) assert.equal(first.frozen[0], 42);
   for (let i = 0; i < 45; i++) d.step({ ...idle, time: true });
-  assert.equal(JSON.stringify(d.history.slice(0, 145)), before);
+  assert.equal(JSON.stringify(d.history.slice(0, kept)), before);
   assert.equal(
     d.history.flatMap((m) => m.events).filter((e) => e.type === "time").length,
     1,
@@ -264,9 +279,8 @@ const old = {
     ),
   ),
 };
-const [legacy] = restore(parseSave(JSON.stringify([old])));
-assert.equal(legacy.record().ability, 0);
-assert.equal(createDuel([legacy], 0, 1, 0, 1).abilities[0], 0);
+// Combat rules changed (hitstun, juggle), so pre-change archives no longer replay and are rejected.
+assert.throws(() => restore(parseSave(JSON.stringify([old]))));
 assert.throws(() => parseSave(JSON.stringify([{ ...old, version: 2 }])));
 assert.throws(() => createDuel([], 0, 3, 0, 0));
 for (const hero of [0, 1]) {
@@ -288,3 +302,57 @@ for (const hero of [0, 1]) {
 console.log(
   "PASS distance-driven run, moving strikes and impact sync for both heroes",
 );
+// Swordsman kit: S launcher, D heavy, Z backstep, hitstun.
+{
+  const kit = (x = 2) => {
+    const d = new Duel(0, 0);
+    d.fighters[0].f.x = x;
+    d.fighters[0].cd = 999;
+    d.fighters[1].f.x = 0;
+    return d;
+  };
+  const s = kit();
+  let m = s.step({ ...idle, launch: true });
+  assert.equal(s.fighters[1].launchCD, CD.launch);
+  const x0 = s.fighters[1].f.x;
+  for (let t = 0; t < 14; t++) m = s.step({ ...idle, move: 1, sprint: true });
+  assert.equal(s.fighters[1].f.x, x0, "rooted while launching");
+  assert.ok(s.fighters[0].juggled, "S launches");
+  assert.ok(s.enemyHP < s.maxEnemy);
+  // Basic attacks keep the airborne target up (air combo).
+  const before = s.enemyHP;
+  for (let t = 0; t < 40; t++) s.step({ ...idle, hit: t % 8 === 0 });
+  assert.ok(s.enemyHP < before, "air combo connects");
+  // Launch can be used straight out of a sprint.
+  const r = kit(4);
+  for (let t = 0; t < 8; t++) r.step({ ...idle, move: 1, sprint: true });
+  r.step({ ...idle, move: 1, sprint: true, launch: true });
+  assert.equal(r.fighters[1].kind, "launch");
+  // D heavy: long start-up, big damage.
+  const h = kit();
+  h.step({ ...idle, heavy: true });
+  let impact = -1;
+  for (let t = 1; t < 80 && impact < 0; t++)
+    if (h.step(idle).events.some((e) => e.type === "smash")) impact = t;
+  assert.ok(impact >= 30, "heavy has a long wind-up");
+  assert.ok(h.maxEnemy - h.enemyHP >= 60, "heavy hits hard");
+  // Z backstep: short hop away, short cooldown.
+  const b = kit(3);
+  const bx = b.fighters[1].f.x;
+  b.step({ ...idle, dash: true });
+  for (let t = 0; t < 14; t++) b.step(idle);
+  assert.ok(b.fighters[1].f.x < bx - 0.8 && b.fighters[1].f.x > bx - 1.6);
+  assert.ok(CD.dash <= 40);
+  // Hitstun: a struck fighter cannot start an attack.
+  const k = kit(1.5);
+  k.fighters[0].cd = 0;
+  k.fighters[0].pending = 1;
+  k.step(idle);
+  assert.ok(k.fighters[1].stun > 0);
+  k.step({ ...idle, hit: true });
+  assert.equal(k.fighters[1].pending, 0, "no input while stunned");
+  // Replay encoding keeps the new keys.
+  const e = decode(encode({ ...idle, launch: true, heavy: true, depth: -1 }));
+  assert.ok(e.launch && e.heavy && e.depth === -1);
+}
+console.log("PASS swordsman kit: rooted launcher, air combo, sprint launch, heavy wind-up, backstep, hitstun, encoding");

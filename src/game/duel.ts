@@ -25,7 +25,34 @@ export const details = [
   "상대와 상대 탄환을 0.7초간 정지",
 ];
 export const limits = [270, 225, 260];
-export const CD = { q: [20, 23, 46], parry: 54, dash: 99, skill: 360 };
+export const CD = {
+  q: [20, 23, 46],
+  parry: 54,
+  dash: 36, // Z backstep
+  skill: 360, // F ultimate
+  launch: 240, // S launcher
+  heavy: 300, // D heavy strike
+};
+// Swordsman kit and the shared hit reaction rules.
+export const SWORD = {
+  hitstun: 30, // a struck fighter cannot act for this many ticks
+  heavyStun: 34,
+  launch: { clip: "melee_hook", impact: 0.267, pending: 9, lock: 20, damage: 24 },
+  heavy: { clip: "swordsman_dark_punisher", impact: 0.7, pending: 34, lock: 82, damage: 62 },
+};
+export const BACK = { ticks: 12, speed: 0.17, inv: 6 };
+export const JUGGLE = {
+  apex: 1.0, // launches and juggle hits lift the target to about this height, within ground reach
+  minLift: 0.25,
+  launchPush: 0.04, // mostly vertical so follow-ups stay in reach
+  popPush: 0.025,
+  gravity: 16,
+  lie: 36, // ticks lying after landing, still hittable
+  gauge: 125, // hidden wake-up gauge: damage in one combo before a forced escape
+  escapeInv: 40,
+  riseInv: 16,
+  freeReset: 40,
+};
 export const DOWN = FPS;
 const strikes = [
   [
@@ -47,11 +74,15 @@ export type Input = {
   dash: boolean;
   hit: boolean;
   skill: boolean;
+  launch?: boolean;
+  heavy?: boolean;
   parry?: boolean;
   time?: boolean;
 };
 export type Frame = {
   z:number; yaw?:number; air?:"slam"|"dive"; sprint?: boolean;
+  move?: "launch" | "heavy";
+  escape?: boolean;
   x: number;
   y: number;
   dir: number;
@@ -104,6 +135,8 @@ export type Moments = {
   enemyHP: number;
   skill: number;
   dash: number;
+  launchCD: number;
+  heavyCD: number;
   wind: number;
   bonus: number;
   dodges: number;
@@ -127,7 +160,17 @@ class Fighter {
   hero: number;
   f: Frame;
   vy = 0;
-  airTicks=0; usedAir=false; dashZ=0; dashX=0;
+  airTicks=0; usedAir=false;
+  launchCD = 0;
+  heavyCD = 0;
+  back = 0;
+  juggled = false;
+  gauge = 0;
+  free = 0;
+  escape = false;
+  safe = 0;
+  rooted = false;
+  kind?: "launch" | "heavy";
   cd = 0;
   skill = 0;
   dash = 0;
@@ -183,6 +226,17 @@ export type Zone = {z?:number;half?:number; left: number; right: number; low: nu
 export const CHEST = 0.92;
 export function zone(f: Frame, hero: number): Zone {
   if(f.air==="slam")return {left:f.x-slamReach,right:f.x+slamReach,low:0,high:2.25,z:f.z,half:slamDepth};
+  if (f.move) {
+    const reach = f.move === "launch" ? 2.9 : 3.2;
+    return {
+      left: f.x - (f.dir === 1 ? 0.45 : reach),
+      right: f.x + (f.dir === 1 ? reach : 0.45),
+      low: 0,
+      high: CHEST + (f.move === "launch" ? 1.4 : 1.25),
+      z: f.z,
+      half: f.move === "launch" ? 1.3 : 1.5,
+    };
+  }
   const reach =
     hero === 2
       ? 2.3
@@ -365,17 +419,24 @@ export class Duel {
             : Math.abs(f.x - this.fighters[1].f.x) < 4.1;
       if (cmd.time) return cmd;
     }
-    if (a.down > 0 || a.stun > 0 || a.window > 0 || a.dash >= 87) return cmd;
+    if (a.down > 0 || a.juggled || a.stun > 0 || a.window > 0 || a.back > 0) return cmd;
     const lag = this.phaseTwo ? 4 : Math.max(5, 11 - this.region * 2);
     const seen =
       this.history.at(-lag)?.units[1] ??
       this.history[0]?.units[1] ??
       this.fighters[1].f;
-    if (seen.down > 10)
+    // A downed or airborne target is open to follow-ups until it escapes.
+    if (seen.down > 0) {
+      const gap = Math.abs(seen.x - f.x);
+      if (seen.escape || a.hero)
+        return { ...cmd, move: gap > 3 ? Math.sign(seen.x - f.x) : 0 };
       return {
         ...cmd,
-        move: Math.abs(seen.x - f.x) > 3 ? Math.sign(seen.x - f.x) : 0,
+        move: gap > 1.8 ? Math.sign(seen.x - f.x) : 0,
+        hit: gap < 2.6 && !a.pending && a.cd <= 0,
+        launch: gap < 2.3 && seen.y < 0.3 && a.launchCD <= 0,
       };
+    }
     const dx = seen.x - f.x,
       d = Math.abs(dx),
       toward = Math.sign(dx) || f.dir;
@@ -526,7 +587,7 @@ export class Duel {
       other = this.fighters[1 - owner].f;
     const f = {
       ...a.f,
-      travelDir: 0,sprint:false,yaw:undefined as number|undefined,air:undefined as Frame["air"],
+      travelDir: 0,sprint:false,yaw:undefined as number|undefined,air:undefined as Frame["air"],move:undefined as Frame["move"],escape:false,
       hit: 0 as 0 | 1 | 2,
       guard: false,
       dash: false,
@@ -540,6 +601,9 @@ export class Duel {
     a.cd--;
     a.dash--;
     a.inv--;
+    a.launchCD--;
+    a.heavyCD--;
+    a.safe--;
     a.skill--;
     a.lock--;
     a.parryCD--;
@@ -565,32 +629,52 @@ export class Duel {
     }
     a.vx *= 0.82;
     if (Math.abs(a.vx) < 0.004) a.vx = 0;
+    // Juggle: airborne after a launch, still hittable. Landing leads to a short lie-down.
+    if (a.juggled) {
+      a.vy -= JUGGLE.gravity / FPS;
+      f.y = Math.max(0, f.y + a.vy / FPS);
+      f.down = DOWN;
+      f.stun = 0;
+      f.pose = hero === 2 ? "peru_death" : "death";
+      f.phase = (hero === 2 ? 1.34 : 1.57) * Math.min(0.75, 0.35 + Math.max(0, -a.vy) * 0.08);
+      f.escape = a.escape;
+      if (f.y <= 0 && a.vy < 0) {
+        a.juggled = false;
+        a.vy = 0;
+        a.down = a.escape ? 8 : JUGGLE.lie;
+        this.event("land", f.x, 0, owner);
+      } else return f;
+    }
     if (a.down > 0) {
-      const elapsed = DOWN - a.down + 1;
       a.down--;
       f.down = a.down;
       f.stun = 0;
-      const u = Math.min(1, elapsed / 34);
-      f.y = (1 - u) * a.launchY + 7.6 * u * (1 - u);
-      if (elapsed === 34) this.event("land", f.x, 0, owner);
+      f.y = 0;
+      f.escape = a.escape;
       if (a.down > 0) {
         f.pose = hero === 2 ? "peru_death" : "death";
-        f.phase =
-          Math.min(1, elapsed / 32, a.down / 12) * (hero === 2 ? 1.34 : 1.57);
+        f.phase = Math.min(1, a.down / 12) * (hero === 2 ? 1.34 : 1.57);
         return f;
       }
+      // Getting up: brief protection, longer after a forced escape.
+      a.safe = a.escape ? JUGGLE.escapeInv : JUGGLE.riseInv;
+      a.escape = false;
+      a.gauge = 0;
+      this.event("rise", f.x, 0, owner);
       f.pose = hero === 2 ? "peru_idle" : "idle";
       f.phase = 0;
     }
+    if (a.stun > 0) a.free = 0;
+    else if (++a.free > JUGGLE.freeReset) a.gauge = 0;
     if (a.chainUntil < this.t) a.chain = 0;
     if (a.bufferUntil < this.t) a.buffered = 0;
     if(!f.y&&!a.airTicks)a.usedAir=false;
-    if (input.jump && !f.y && a.dash < 86 && !f.stun && a.window <= 0) {
+    if (input.jump && !f.y && a.back <= 0 && !f.stun && a.window <= 0 && !a.rooted) {
       a.vy = 9;
       this.note(owner, "jump", input);
       this.event("jump", f.x, 0, owner);
     }
-    if(!this.classic && hero!==2 && (f.y>0||a.vy>0) && input.hit&&!a.usedAir&&!a.airTicks&&!a.pending&&a.cd<=0&&!a.stun&&a.window<=0&&a.dash<87&&!input.dash&&!input.parry){
+    if(!this.classic && hero!==2 && (f.y>0||a.vy>0) && input.hit&&!a.usedAir&&!a.airTicks&&!a.pending&&a.cd<=0&&!a.stun&&a.window<=0&&a.back<=0&&!input.dash&&!input.parry){
       a.usedAir=true;a.airTicks=hero?7:Math.ceil(Math.max(.62,f.y)/.215)+6
       a.chain=a.buffered=a.lock=0; a.attackTotal=a.cd=a.airTicks+(hero?15:18)
       a.launchY=Math.max(.62,f.y);f.dir=face;this.note(owner,"attack",input)
@@ -636,7 +720,7 @@ export class Duel {
       }
       return f;
     }
-    if (input.parry && a.parryCD <= 0 && a.dash < 87) {
+    if (input.parry && a.parryCD <= 0 && a.back <= 0 && !a.rooted) {
       a.window = 13;
       a.parryCD = CD.parry;
       a.chain = a.buffered = 0;
@@ -652,40 +736,74 @@ export class Duel {
       pose(hero ? "witch_block" : "swordsman_block");
       return f;
     }
-    if (input.dash && a.dash <= 0) {
+    // Z backstep: a short hop away from the opponent with a few protected ticks.
+    if (input.dash && a.dash <= 0 && !a.pending && !a.rooted) {
       a.dash = CD.dash;
+      a.back = BACK.ticks;
+      a.inv = BACK.inv;
       a.chain = a.buffered = 0;
-      a.inv = 19;
-      a.pending = a.lock = 0;
-      f.dir = input.move || face;
-      const dz=input.depth??0,dx=input.move||(!dz?face:0),length=Math.hypot(dx,dz)
-      a.dashZ=dz/length;a.dashX=dx/length
+      a.lock = 0;
+      f.dir = face;
       this.note(owner, "dash", input);
       this.event("dash", f.x, 0, owner);
     }
-    f.dash = a.dash >= 87;
+    f.dash = a.back > 0;
     f.guard = a.inv > 0;
-    if (f.dash) {
-      f.x = clamp(f.x + a.dashX * 0.28);f.z=boundZ(f.z+a.dashZ*.28);
-      pose(hero ? "witch_run" : "run");
+    if (a.back > 0) {
+      const u = a.back / BACK.ticks;
+      f.x = clamp(f.x - face * BACK.speed * u);
+      f.y = Math.max(f.y, 0.22 * Math.sin(Math.PI * u));
+      a.back--;
+      f.dir = face;
+      pose(hero ? "witch_idle_stand" : "jump_start");
+      f.phase = 0.25 + 0.4 * (1 - u);
       return f;
     }
     const dz=input.depth??0
     // Double-tapped ← / → keeps a run going while the key is held.
-    f.sprint=!!(input.sprint&&input.move&&!a.pending&&a.lock<=0)
-    const speed=(a.pending?.062:f.sprint?SPRINT_SPEED:.098)/Math.max(1,Math.hypot(input.move,dz))
+    f.sprint=!!(input.sprint&&input.move&&!a.pending&&a.lock<=0&&!a.rooted)
+    if (a.rooted && a.lock <= 0) a.rooted = false;
+    const speed=(a.rooted?0:a.pending?.062:f.sprint?SPRINT_SPEED:.098)/Math.max(1,Math.hypot(input.move,dz))
     f.x=clamp(f.x+input.move*speed);f.z=boundZ(f.z+dz*speed)
 
     if (a.lock <= 0) f.dir = input.move || face;
-    const special = input.skill && a.skill <= 0;
+    // S launcher and D heavy (swordsman): cancel basic-attack recovery, usable while running, rooted while active.
+    const technique =
+      hero === 0 && !f.y && a.pending <= 0 && !a.rooted
+        ? input.launch && a.launchCD <= 0
+          ? "launch"
+          : input.heavy && a.heavyCD <= 0
+            ? "heavy"
+            : undefined
+        : undefined;
+    if (technique) {
+      const t = SWORD[technique];
+      f.dir = face;
+      a.chain = a.buffered = 0;
+      a.special = false;
+      a.kind = technique;
+      a.rooted = true;
+      if (technique === "launch") a.launchCD = CD.launch;
+      else a.heavyCD = CD.heavy;
+      this.note(owner, "attack", input);
+      f.pose = t.clip;
+      f.phase = 0;
+      a.pending = t.pending + (owner === 0 ? 4 : 0);
+      f.impactTime = t.impact;
+      a.speed = (t.impact * FPS) / a.pending;
+      a.attackTotal = a.cd = a.lock = t.pending + t.lock;
+      this.event(technique === "launch" ? "launchStart" : "heavyStart", f.x, 0, owner);
+    }
+    const special = !technique && input.skill && a.skill <= 0;
     // Reserve up to the remaining two hits, including taps made during hit stop.
     if (input.hit && (a.chain < 3 || a.cd <= 8)) {
       a.buffered = Math.min(Math.max(1, 3 - a.chain), a.buffered + 1);
       a.bufferUntil = this.t + 48;
     }
-    if (a.pending <= 0 && (special || (a.buffered > 0 && a.cd <= 0))) {
+    if (!a.rooted && a.pending <= 0 && (special || (a.buffered > 0 && a.cd <= 0))) {
       f.dir = face;
       a.special = special;
+      a.kind = undefined;
       if (special) {
         a.chain = a.buffered = 0;
       } else {
@@ -712,6 +830,7 @@ export class Duel {
     }
     f.chain = a.chain;
     f.ultimate = a.special && a.pending > 0;
+    if (a.rooted && a.kind && a.lock > 0) f.move = a.kind;
     if (a.lock > 0) {
       f.phase += a.speed / FPS;
       f.recovery = a.pending
@@ -740,7 +859,9 @@ export class Duel {
     return f;
   }
   private push(a: Fighter, dir: number, force: number, stun: number) {
-    a.chain = a.buffered = a.airTicks = 0;
+    a.chain = a.buffered = a.airTicks = a.back = 0;
+    a.rooted = false;
+    a.kind = undefined;
     a.vx = dir * force;
     a.stun = stun;
     a.pending = 0;
@@ -763,7 +884,7 @@ export class Duel {
     const source = this.fighters[owner],
       def = this.fighters[1 - owner],
       f = def.f;
-    if (f.down > 0) return false;
+    if (def.escape || def.safe > 0) return false;
     if (f.parry) {
       const precise = def.window >= 10;
       if (precise) {
@@ -783,7 +904,7 @@ export class Duel {
       def.parryCD = 32;
       if (!owner) this.parries++;
       this.event("parry", f.x, shot ? 1 : 0, 1 - owner);
-      if (!source.down)
+      if (!source.down && !source.juggled)
         this.push(
           source,
           Math.sign(source.f.x - f.x) || -dir,
@@ -823,18 +944,28 @@ export class Duel {
     source.bonus = 0;
     const launch = finisher || !!shot?.finisher;
     const heavy = launch || base >= 35 || boosted || !!shot?.reflected;
-    if (!heavy && def.pending > 0) def.vx = dir * (shot ? 0.085 : 0.135);
-    else
-      this.push(def, dir, heavy ? 0.31 : shot ? 0.085 : 0.135, heavy ? 13 : 6);
-    if (launch) {
-      def.launchY = f.y;
-      def.down = f.down = DOWN;
-      def.stun = f.stun = def.vy = def.inv = def.dash = 0;
-      def.vx = dir * 0.36;
+    const lying = def.down > 0 && !def.juggled;
+    if (launch || def.juggled) {
+      // Launch or keep a juggled target in the air; a lying target is picked up only by a launch.
+      def.juggled = true;
+      def.down = 0;
+      def.pending = def.lock = def.chain = def.buffered = def.window = def.airTicks = def.back = 0;
+      def.stun = f.stun = 0;
+      def.rooted = false;
+      def.kind = undefined;
+      const lift = Math.max(JUGGLE.minLift, JUGGLE.apex - f.y);
+      def.vy = Math.max(launch ? -Infinity : def.vy, Math.sqrt(2 * JUGGLE.gravity * lift));
+      def.vx = dir * (launch ? JUGGLE.launchPush : JUGGLE.popPush);
       f.pose = def.hero === 2 ? "peru_death" : "death";
       f.phase = 0;
-      this.event("launch", f.x, 0, owner);
-    }
+      if (launch) this.event("launch", f.x, 0, owner);
+    } else if (!lying)
+      this.push(
+        def,
+        dir,
+        heavy ? 0.31 : shot ? 0.085 : 0.045,
+        heavy ? SWORD.heavyStun : SWORD.hitstun,
+      );
     def.flash = f.flash = heavy ? 9 : 6;
     if (owner) {
       this.enemyHP = Math.max(0, this.enemyHP - n);
@@ -846,6 +977,19 @@ export class Duel {
     }
     this.event(owner ? "damage" : "hurt", f.x, n, owner);
     if (heavy) this.event("heavy", f.x, n, owner);
+    // Hidden wake-up gauge: enough damage in one combo forces an escape.
+    def.gauge += n;
+    if (def.gauge >= JUGGLE.gauge && !def.escape) {
+      def.gauge = 0;
+      def.escape = true;
+      if (!def.juggled && def.down <= 0) {
+        def.escape = false;
+        def.stun = f.stun = 0;
+        def.safe = JUGGLE.escapeInv;
+        def.vx = dir * 0.3;
+      } else if (def.down > 0) def.down = Math.min(def.down, 8);
+      this.event("escape", f.x, 0, 1 - owner);
+    }
     return false;
   }
   private attack(
@@ -858,7 +1002,18 @@ export class Duel {
     if (!f.hit) return;
     const dx = (target.x - f.x) * f.dir,
       inRange = contains(zone(f, hero), target);
-    if(f.air==="slam"){
+    if (f.move) {
+      const dir = Math.sign(target.x - f.x) || f.dir;
+      this.event(f.move === "launch" ? "uppercut" : "smash", f.x + f.dir, 0, owner);
+      if (inRange)
+        this.contact(
+          owner,
+          SWORD[f.move].damage,
+          dir,
+          undefined,
+          f.move === "launch",
+        );
+    } else if(f.air==="slam"){
       this.event("slam",f.x,0,owner)
       if(inRange)this.contact(owner,36,Math.sign(target.x-f.x)||f.dir)
     }else if(f.air==="dive"){
@@ -915,7 +1070,8 @@ export class Duel {
       if (owner) this.hp = back.hp;
       else this.enemyHP = back.enemyHP;
       a.f = { ...a.f, x: back.units[owner].x,z:back.units[owner].z, y: back.units[owner].y };
-      a.airTicks=a.vx = a.vy = a.pending = a.lock = a.buffered = a.chain = 0;
+      a.airTicks=a.vx = a.vy = a.pending = a.lock = a.buffered = a.chain = a.down = a.back = 0;
+      a.juggled = a.rooted = a.escape = false;
     } else if (kind === 1) {
       const strike = this.history
         .slice()
@@ -959,6 +1115,7 @@ export class Duel {
         return (a.f = { ...a.f, hit: 0, parry: false, guard: false });
       const prev = a.f;
       const f = this.move(i, cmd);
+      f.escape = a.escape || a.safe > 0;
       if (
         a.hero !== 2 &&
         !f.y &&
@@ -1072,6 +1229,8 @@ export class Duel {
       enemyHP: this.enemyHP,
       skill: me.skill,
       dash: me.dash,
+      launchCD: me.launchCD,
+      heavyCD: me.heavyCD,
       wind: enemy.pending||enemy.airTicks,
       bonus: me.bonus,
       dodges: this.dodges,

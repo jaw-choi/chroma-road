@@ -28,7 +28,7 @@ try {
   await shot("home");
   await k.press("Enter");
   const first = await step(119 / 60);
-  await k.press("w");
+  await k.press("c");
   const block = await step(4 / 60);
   assert.ok(block.units[1].parry);
   await shot("check");
@@ -60,14 +60,17 @@ try {
   await shot("sprint");
   await step(71 / 60);
   await k.up("ArrowRight");
-  await k.press("q");
+  let free = await step(0);
+  for (let i = 0; i < 30 && free.units[1].stun > 0; i++) free = await step(2 / 60);
+  await p.evaluate(() => window.testLoop.calm());
+  await k.press("x");
   const q1 = await step(7 / 60);
-  assert.equal(q1.units[1].chain, 1);
+  assert.equal(q1.units[1].chain, 1, JSON.stringify([q1.units[1], q1.units[0]]));
   assert.ok(q1.cooldown > 0);
   await shot("range");
-  await k.press("q");
+  await k.press("x");
   await step(7 / 60);
-  await k.press("q");
+  await k.press("x");
   const q2 = await step(12 / 60);
   assert.equal(q2.units[1].pose, "sword_b");
   const q3 = await step(28 / 60);
@@ -76,19 +79,34 @@ try {
   await shot("finisher");
   await step(8 / 60);
   await shot("strike");
-  const up = await step(16 / 60);
-  assert.ok(up.units[0].down > 0 && up.units[0].y > 1.5);
+  // 3rd hit launches: airborne and still hittable.
+  const up = await step(12 / 60);
+  assert.ok(up.units[0].down > 0 && up.units[0].y > 0.6, JSON.stringify(up.units[0]));
+  assert.ok(!up.units[0].escape);
   await shot("air");
-  const blink = await step(7 / 60);
-  const ground = await step(18 / 60);
-  assert.ok(ground.units[0].down > 0 && !ground.units[0].y);
-  await shot("down");
-  assert.notEqual(up.opacities[0], blink.opacities[0]);
-  assert.equal((await step(20 / 60)).units[0].down, 0);
-  await k.press("e");
-  assert.ok((await step(1 / 60)).units[1].dash);
-  await step(0.3);
-  await k.press("r");
+  // S relaunches the falling target (sword stays rooted), then X follows up.
+  await k.down("ArrowRight");
+  await step(8 / 60);
+  await k.up("ArrowRight");
+  await k.press("s");
+  const lifted = await step(20 / 60);
+  assert.ok(lifted.enemyHP < up.enemyHP, "S hits the juggled target " + JSON.stringify([up.enemyHP, lifted.enemyHP, up.units, lifted.units]));
+  await shot("launch");
+  await k.press("x");
+  const juggle = await step(30 / 60);
+  assert.ok(juggle.enemyHP < lifted.enemyHP, "air combo " + JSON.stringify([lifted.enemyHP, juggle.enemyHP, lifted.units, juggle.units, juggle.cooldown]));
+  let rise = juggle;
+  for (let i = 0; i < 40 && (rise.units[0].down > 0 || rise.units[0].escape); i++) rise = await step(4 / 60);
+  assert.equal(rise.units[0].down, 0);
+  await k.press("z");
+  assert.ok((await step(1 / 60)).units[1].dash, "Z backstep");
+  await step(0.6);
+  await k.press("d");
+  const heavy = await step(0.2);
+  assert.equal(heavy.units[1].move, "heavy");
+  await shot("heavy");
+  await step(2.0);
+  await k.press("f");
   assert.ok((await step(0.1)).units[1].ultimate);
   await shot("ultimate");
   await step(1.5);
@@ -107,7 +125,7 @@ try {
   await step(0.2);
   await k.press("Space");
   assert.ok((await step(0.15)).units[1].y > 0);
-  await k.press("q");
+  await k.press("x");
   const slam = await step(3 / 60);
   assert.equal(slam.units[1].air, "slam");
   await step(0.4);
@@ -119,7 +137,7 @@ try {
   assert.deepEqual((await step(0)).visibleGear, ["weapon_staff"]);
   let win;
   for (let i = 0; i < 45; i++) {
-    await k.press("q");
+    await k.press("x");
     win = await step(0.3);
     if (win.mode !== "fight") break;
   }
@@ -164,6 +182,8 @@ try {
   assert.equal(second.start, first.opponentStart);
   assert.equal(second.opponentStart, first.start);
   await shot("duel");
+  await p.evaluate(() => window.testLoop.calm());
+  for (let i = 0; i < 30 && (await step(0)).units[1].stun > 0; i++) await step(2 / 60);
   await k.press("a");
   await step(0.1);
   assert.match(await p.innerText("#tip"), /상대 시간 정지/);
@@ -174,7 +194,7 @@ try {
   await shot("loss");
   await k.press("Enter");
   await k.down("ArrowLeft");
-  await k.press("q");
+  await k.press("x");
   const retry = await step(1.35);
   assert.equal(retry.round, 1);
   assert.ok(retry.x < second.x);
@@ -182,11 +202,11 @@ try {
   await p.evaluate(() => window.testLoop.finalFixture());
   await step(2.8);
   await shot("assist");
-  await k.press("r");
+  await k.press("f");
   let end = await step(0.65);
   if (end.mode === "fight") {
     for (let i = 0; i < 24 && end.mode === "fight"; i++) {
-      await k.press("q");
+      await k.press("x");
       end = await step(0.3);
     }
   }

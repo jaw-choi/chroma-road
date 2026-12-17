@@ -13,7 +13,6 @@ import {
   powers,
   details,
   CD,
-  DOWN,
   zone,
   shotWidth,
   boltDepth,
@@ -249,8 +248,8 @@ function pause() {
   panel(
     "pause",
     `<div class="caption">TIME SUSPENDED</div><h2>시간 정지</h2>
- <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>Q를 세 번 누르면 마지막 공격이 상대를 띄웁니다. 깜빡이는 1초 동안은 무적입니다.<br>W로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 완벽 회피 성공 후 다음 공격 피해가 80% 증가합니다.<br>A · ${powers[ability]}　${details[ability]} (한 번)　/　${loop.past ? "상대 · " + powers[loop.abilities[0]] : "첫 상대는 시간 능력이 없습니다"}</p>
- <p>← → ↑ ↓ 이동　·　← → 두 번 달리기　·　Space 점프　·　Q 연속 공격　·　공중 Q 내려 공격　·　W 패링　·　E 회피　·　R 필살기</p>
+ <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>X를 세 번 누르면 3타째에 상대가 떠오릅니다(에어본). 떠 있거나 쓰러진 상대도 맞습니다. 연속으로 많이 맞으면 깜빡이며 일어나고 잠시 무적입니다.<br>맞은 쪽은 경직 동안 움직일 수 없습니다.<br>C로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 백스텝으로 피한 뒤 다음 공격 피해가 80% 증가합니다.<br>A · ${powers[ability]}　${details[ability]} (한 번)　/　${loop.past ? "상대 · " + powers[loop.abilities[0]] : "첫 상대는 시간 능력이 없습니다"}</p>
+ <p>← → ↑ ↓ 이동　·　← → 두 번 달리기　·　Space 점프　·　X 공격(공중: 내려 공격)　·　Z 백스텝　·　C 패링　·　S 띄우기　·　D 강공격　·　F 필살기 (S·D는 검사)</p>
  <div class="row"><button id="quit">처음으로</button><button id="retry">재도전</button><button class="gold" id="continue">계속하기　Esc</button></div>`,
   );
   $("continue").onclick = pause;
@@ -437,12 +436,18 @@ function buildHUD() {
  <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.boss ? "최종 보스　/　메아리 군주" : loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><i></i><div id="enemyHP"></div></div></div>
  <div class="wave"><em>${chapters[chapter(loop.round)]}　 ·　 ${loop.round + 1} / ${ROUNDS}</em><span id="timer"></span></div>
  <div class="tip" id="tip"></div><div id="flash"></div><div id="combo"></div>
- <div class="skills"><div class="walk"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 이동 (←→ 두 번: 달리기)　<kbd>Space</kbd> 점프</div>
+ <div class="skills"><div class="walk"><kbd>←→↑↓</kbd> 이동　<kbd>Space</kbd> 점프</div>
  ${[
-   ["Q", "공격", "attack"],
-   ["W", "패링", "parry"],
-   ["E", "회피", "dash"],
-   ["R", "필살기", "skill"],
+   ["X", "공격", "attack"],
+   ["Z", "백스텝", "dash"],
+   ["C", "패링", "parry"],
+   ...(loop.hero === 0
+     ? [
+         ["S", "띄우기", "launch"],
+         ["D", "강공격", "heavy"],
+       ]
+     : []),
+   ["F", "필살기", "skill"],
    ["A", powers[loop.ability], "time"],
  ]
    .map(
@@ -450,7 +455,7 @@ function buildHUD() {
        `<div class="action" id="${id}Slot"><kbd>${key}</kbd><span>${name}</span><strong id="${id}"></strong><i></i></div>`,
    )
    .join("")}</div>
- <div id="track"><div class="tracksHead"><span>${loop.past ? "<strong>● 과거의 나</strong>　 /　 " : ""}● 내 기록</span><span>│ 공격　 ◆ 필살기　 ━ 회피　 <b>━ 패링</b></span></div>
+ <div id="track"><div class="tracksHead"><span>${loop.past ? "<strong>● 과거의 나</strong>　 /　 " : ""}● 내 기록</span><span>│ 공격　 ◆ 필살기　 ━ 백스텝　 <b>━ 패링</b></span></div>
  <canvas id="lanes" width="1600" height="${loop.past ? 52 : 28}"></canvas><div id="needle"></div></div>`;
   drawTimeline();
 }
@@ -517,10 +522,12 @@ function display(m: Moments, t: number) {
       ? clockText(t) + " / " + clockText(loop.t - 1)
       : (Math.ceil(left / 6) / 10).toFixed(1) + "s";
   $("timer").classList.toggle("urgent", mode === "fight" && left <= 300);
-  const remaining = m.units[1].down;
-  if (mode === "fight" && remaining > 0)
-    $("combo").textContent =
-      "기상 " + (Math.ceil(remaining / 6) / 10).toFixed(1) + "초";
+  if (mode === "fight" && m.units[1].down > 0)
+    $("combo").textContent = m.units[1].escape
+      ? "기상 · 무적"
+      : m.units[1].y > 0
+        ? "공중 · 피격 중"
+        : "다운 · 피격 중";
   $("timeSlot").title = details[loop.ability];
   if (mode === "replay") $("track").setAttribute("aria-valuenow", String(t));
 
@@ -544,6 +551,10 @@ function display(m: Moments, t: number) {
   cooldown("parry", m.parryCD, CD.parry, "준비");
   cooldown("dash", m.dash, CD.dash, "준비");
   cooldown("skill", m.skill, CD.skill, "준비");
+  if (loop.hero === 0) {
+    cooldown("launch", m.launchCD, CD.launch, "준비");
+    cooldown("heavy", m.heavyCD, CD.heavy, "준비");
+  }
   const wait = loop.ability === 0 ? Math.max(0, 119 - t) : 0;
   cooldown(
     "time",
@@ -566,16 +577,18 @@ function display(m: Moments, t: number) {
       ? "반격 준비　·　다음 타격 ×1.8"
       : !loop.past
         ? t < 220
-          ? "← → ↑ ↓ 이동, ← → 두 번 누르면 달리기　·　Q를 세 번 누르면 상대를 띄웁니다"
+          ? "← → ↑ ↓ 이동, ← → 두 번 달리기　·　X 세 번: 3타째에 상대가 떠오릅니다"
           : t < 420
-            ? "Space 점프 후 Q　·　검사는 내려찍기, 마녀는 아래로 마법탄"
+            ? loop.hero === 0
+              ? "S 띄우기 → 떠 있는 상대에게 X 연타로 공중 콤보　·　D 강공격은 느리지만 강합니다"
+              : "Space 점프 후 X　·　아래로 마법탄"
             : t < 620
-              ? "맞기 직전 W로 패링하세요. 마법탄은 반사됩니다."
+              ? "맞기 직전 C로 패링, Z로 백스텝. 맞는 동안에는 움직일 수 없습니다."
               : "바닥의 청록색은 내 공격 범위, 붉은색은 상대 범위　·　↑ ↓로 비켜서면 피합니다"
         : t < 175
           ? `${loop.start > 0 ? "오른쪽" : "왼쪽"}에서 시작　·　상대가 익힌 습관　·　${describe(loop.past.style)}`
           : t < 340
-            ? "공격이 닿기 직전 W로 패링하세요"
+            ? "공격이 닿기 직전 C로 패링하세요"
             : "";
   if (!m.bonus && loop.past && t < 130)
     tip.textContent = chapterTips[chapter(loop.round)];
@@ -723,9 +736,9 @@ function paint(m: Moments, t: number) {
     a.c.root.rotation.y = f.yaw ?? (f.dir * Math.PI) / 2;
     a.c.sampleDuel(f);
     const fade =
-      f.down > 0 && (reduced.matches || Math.floor(f.down / 7) % 2 === 0);
+      !!f.escape && (reduced.matches || Math.floor(t / 7) % 2 === 0);
 
-    a.tag.classList.toggle("invulnerable", f.down > 0);
+    a.tag.classList.toggle("invulnerable", !!f.escape);
     a.shield.hidden = !f.parry;
     if (f.parry) place(a.shield, pos(f.x, f.y + 1, z + 0.34));
     for (const material of a.disposed) {
@@ -755,12 +768,8 @@ function paint(m: Moments, t: number) {
       a.tag.classList.toggle("warn", !!m.wind);
     } else a.tag.textContent = f.guard ? "회피" : m.bonus ? "반격 ▼" : "나 ▼";
     if (!i && m.phaseTwo && !m.wind) a.tag.textContent = "초월 · 각성";
-    if (f.down)
-      a.tag.textContent =
-        (f.down > DOWN - 34 ? "공중" : "기상") +
-        " · 무적 " +
-        (Math.ceil(f.down / 6) / 10).toFixed(1) +
-        "s";
+    if (f.down || f.escape)
+      a.tag.textContent = f.escape ? "기상 · 무적" : f.y > 0 ? "공중" : "다운";
     else if (f.parry) a.tag.textContent = "◇ 패링";
     else if (f.stun > 14) a.tag.textContent = "경직";
     a.tag.classList.toggle("ready", f.parry);
@@ -989,6 +998,34 @@ function effects(m: Moments) {
           );
         if (mine) sound(115, 0.065, 48, 0.014);
         break;
+      case "launchStart":
+        sound(mine ? 330 : 240, 0.12, 620, 0.03);
+        break;
+      case "heavyStart":
+        sound(mine ? 140 : 110, 0.5, 70, 0.05, "sawtooth");
+        if (!reduced.matches)
+          fx.spawn("dust_puff", pos(x, 0.3), 1.6, { tint: mine ? 0xffe9a0 : 0xff6a5c });
+        break;
+      case "uppercut":
+        fx.spawn("swordsman_slash_wide", pos(x, 1.4, 0.2), 2.6, {
+          dur: 0.2,
+          tint: mine ? 0xa8fff6 : 0xff5252,
+        });
+        sound(mine ? 520 : 360, 0.18, 1200, 0.04, "sawtooth");
+        break;
+      case "smash":
+        fx.spawn("swordsman_slash_wide", pos(x, 0.9, 0.2), 4.2, {
+          dur: 0.32,
+          tint: mine ? 0xffd36a : 0xff3b3b,
+        });
+        fx.spawn("dust_puff", pos(x, 0.2), 3.4);
+        impact(x, 0.8, 2);
+        sound(70, 0.55, 30, 0.12);
+        break;
+      case "escape":
+        pulse(mine ? "기상 · 연속 피격에서 벗어납니다" : "상대 기상 · 잠시 무적");
+        sound(880, 0.2, 440, 0.03, "sine");
+        break;
       case "dash":
         fx.spawn("dust_puff", pos(x, 0.2), 1.5);
         sound(420, 0.2, 60);
@@ -1091,7 +1128,7 @@ function result() {
  <section class="report"><header>MEMORY　/　행동 분석　　<span>간파당함 ${loop.reads}　 ·　 예측 격파 ${loop.breaks}　 ·　 정밀 패링 ${loop.perfects}</span></header>
  <div>${loop.analysis.map((r) => `<button data-tick="${r.tick}" ${r.tick < 0 ? "disabled" : ""} class="${r.trained ? "learned" : ""}"><b>${r.name}</b><strong>${r.total ? Math.round((100 * r.hits) / r.total) + "%" : "—"}</strong><i style="--w:${r.total ? (100 * r.hits) / r.total : 0}%"></i><small>${r.hits} / ${r.total}　${r.trained ? "습득" : r.tick >= 0 ? "▶" : "관찰 중"}</small></button>`).join("")}</div>
  <footer>행동을 누르면 해당 장면을 재생합니다　·　금색은 ${win ? "학습한" : "발견한"} 습관입니다</footer></section>
- <p>${final ? `${ROUNDS}번의 승리, ${all.reduce((n, d) => n + d.losses, 0)}번의 패배. 과거의 나는 더 이상 앞을 막지 않습니다.<br>정밀 패링 ${all.reduce((n, d) => n + d.perfects, 0)}회　·　예측 격파 ${all.reduce((n, d) => n + d.breaks, 0)}회　·　모든 승리 기록을 다시 볼 수 있습니다.` : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 상대 · ${names[nextFoe!.hero]} / ${describe(nextFoe!.style)}<br>${chapterTips[chapter(loop.round + 1)]}　 /　 상대 공격력 +${Math.round((loop.round + 1) * 1.1)}%` : loop.past ? "같은 상대도 내 움직임에 따라 다르게 싸웁니다. 패링 후 반격을 노려보세요." : "Q를 세 번 눌러 상대를 띄우고, 무적이 풀리면 R로 필살기를 사용하세요."}</p>
+ <p>${final ? `${ROUNDS}번의 승리, ${all.reduce((n, d) => n + d.losses, 0)}번의 패배. 과거의 나는 더 이상 앞을 막지 않습니다.<br>정밀 패링 ${all.reduce((n, d) => n + d.perfects, 0)}회　·　예측 격파 ${all.reduce((n, d) => n + d.breaks, 0)}회　·　모든 승리 기록을 다시 볼 수 있습니다.` : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 상대 · ${names[nextFoe!.hero]} / ${describe(nextFoe!.style)}<br>${chapterTips[chapter(loop.round + 1)]}　 /　 상대 공격력 +${Math.round((loop.round + 1) * 1.1)}%` : loop.past ? "같은 상대도 내 움직임에 따라 다르게 싸웁니다. 패링 후 반격을 노려보세요." : "X 세 번으로 띄우고 떠 있는 동안 X로 이어 치세요. 검사는 S로 다시 띄울 수 있습니다."}</p>
  <div class="row"><button id="review">▷ 결투 다시 보기</button>${win && !final ? `<button id="redo">기록 다시 쓰기　Enter</button>` : ""}</div>
  ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="powerPick">${powers.map((v, i) => `<button data-power="${i}">${v}</button>`).join("")}</div><div id="explain"></div><div class="next">${chapters[chapter(loop.round + 1)]}　 ·　 ${regions[Math.floor((loop.round + 1) / 10)]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="sword">1　검사</button><button class="gold" id="mage">2　마녀</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
  <button id="back">처음으로</button>${!fixture && saveMessage ? `<span class="saved">${saveMessage}</span>` : ""}`,
@@ -1242,6 +1279,7 @@ function endReview() {
   paint(loop.history.at(-1)!, loop.t - 1);
   result();
 }
+const FIGHT_KEYS = ["KeyX", "KeyZ", "KeyC", "KeyS", "KeyD", "KeyF", "KeyA", "Space"];
 // Double-tap ← or → within this window to run.
 const SPRINT_TAP_MS = 260;
 let sprintKey = "",
@@ -1258,10 +1296,12 @@ function input(): Input {
     sprint: !!sprintKey && keys.has(sprintKey),
     jump: tapped("Space"),
     time: tapped("KeyA"),
-    hit: tapped("KeyQ"),
-    parry: tapped("KeyW"),
-    dash: tapped("KeyE"),
-    skill: tapped("KeyR"),
+    hit: tapped("KeyX"),
+    parry: tapped("KeyC"),
+    dash: tapped("KeyZ"),
+    launch: tapped("KeyS"),
+    heavy: tapped("KeyD"),
+    skill: tapped("KeyF"),
   };
 }
 window.addEventListener("keydown", (e) => {
@@ -1307,10 +1347,10 @@ window.addEventListener("keydown", (e) => {
         [index]?.click();
     } else if (i >= 0) next(i);
   } else if (mode === "fight") {
-    if (["KeyQ", "KeyW", "KeyE", "KeyR", "Space", "KeyA"].includes(e.code)) {
+    if (FIGHT_KEYS.includes(e.code)) {
       taps.set(
         e.code,
-        Math.min(e.code === "KeyQ" ? 3 : 1, (taps.get(e.code) ?? 0) + 1),
+        Math.min(e.code === "KeyX" ? 3 : 1, (taps.get(e.code) ?? 0) + 1),
       );
     }
     if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
@@ -1436,6 +1476,11 @@ async function boot() {
           effects(loop.history[frame]);
           fx.update(0.033);
           renderer.render(scene, cam);
+        },
+        // Test-only: keep the opponent from attacking so a scripted combo is deterministic.
+        calm() {
+          loop.fighters[0].cd = 900;
+          loop.fighters[0].pending = 0;
         },
         step(n: number) {
           advance(n, false);
