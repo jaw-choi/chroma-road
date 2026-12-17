@@ -2,211 +2,196 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>크로마 로드 기획안</title>
+<title>ECHO DUEL 기획안</title>
 <style>
   @page { size: A4; margin: 15mm 16mm; }
-  html { font-family: "Malgun Gothic", "맑은 고딕", sans-serif; font-size: 11.5pt; line-height: 1.55; color: #1f1d29; }
+  html { font-family: "Malgun Gothic", "맑은 고딕", sans-serif; font-size: 11.5pt; line-height: 1.55; color: #1b1e29; }
   body { margin: 0; }
-  h1 { font-size: 26pt; margin: 0 0 2mm; letter-spacing: -0.5pt; }
-  h2 { font-size: 16pt; margin: 0 0 3mm; padding-bottom: 1.5mm; border-bottom: 2px solid #8e6bd8; break-after: avoid; }
+  h1 { font-size: 28pt; margin: 0 0 2mm; letter-spacing: -0.5pt; }
+  h2 { font-size: 16pt; margin: 0 0 3mm; padding-bottom: 1.5mm; border-bottom: 2px solid #2bb8a8; break-after: avoid; }
   h3 { font-size: 13pt; margin: 4mm 0 1.5mm; break-after: avoid; }
   p { margin: 0 0 2mm; }
   ul, ol { margin: 0 0 2mm; padding-left: 6mm; }
   li { margin-bottom: 0.8mm; }
   table { width: 100%; border-collapse: collapse; margin: 1mm 0 3mm; break-inside: avoid; }
-  th, td { border: 1px solid #c9c4d8; padding: 1.2mm 2mm; text-align: left; vertical-align: top; }
-  th { background: #efeaf8; }
+  th, td { border: 1px solid #c3cbd6; padding: 1.2mm 2mm; text-align: left; vertical-align: top; }
+  th { background: #e6f5f3; }
   section { break-before: page; }
   .cover { height: 255mm; display: flex; flex-direction: column; }
-  .sub { font-size: 13pt; color: #5b5670; margin-bottom: 6mm; }
-  .hero { width: 100%; border-radius: 3mm; margin: 2mm 0 4mm; }
-  .facts td:first-child { width: 30mm; font-weight: bold; background: #f7f5fb; }
+  .sub { font-size: 13pt; color: #4f5870; margin-bottom: 5mm; }
+  .hero { width: 100%; border-radius: 3mm; margin: 1mm 0 4mm; }
+  .facts td:first-child { width: 30mm; font-weight: bold; background: #f3f7f8; }
   .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin: 2mm 0 3mm; }
   .shots figure { margin: 0; }
   .shots img { width: 100%; border-radius: 2mm; display: block; }
-  figcaption { font-size: 11pt; color: #5b5670; margin-top: 0.8mm; }
+  figcaption { font-size: 11pt; color: #4f5870; margin-top: 0.8mm; }
   .loop { display: flex; align-items: stretch; gap: 2mm; margin: 2mm 0 4mm; }
-  .loop div { flex: 1; border: 2px solid #8e6bd8; border-radius: 2.5mm; padding: 2mm; background: #f7f5fb; font-size: 11pt; }
+  .loop div { flex: 1; border: 2px solid #2bb8a8; border-radius: 2.5mm; padding: 2mm; background: #f3faf9; font-size: 11pt; }
   .loop b { display: block; font-size: 12pt; margin-bottom: 1mm; }
-  .loop .arrow { flex: 0 0 5mm; border: 0; background: none; display: grid; place-items: center; font-size: 15pt; color: #8e6bd8; padding: 0; }
-  .chip { display: inline-block; padding: 0 2mm; border-radius: 1.5mm; font-weight: bold; white-space: nowrap; }
-  .r { background: #ffb3a8; } .y { background: #ffe58a; } .b { background: #a9cfff; }
+  .loop .arrow { flex: 0 0 5mm; border: 0; background: none; display: grid; place-items: center; font-size: 15pt; color: #2bb8a8; padding: 0; }
   .note { background: #fff7d6; border-left: 4px solid #f2c94c; padding: 2mm 3mm; margin: 2mm 0 3mm; }
-  .small { font-size: 11pt; color: #5b5670; }
+  .nowrap td:first-child, .nowrap td:nth-child(2) { white-space: nowrap; }
+  .tight img { height: 44mm; object-fit: cover; }
+  kbd { font-family: inherit; border: 1px solid #9aa3b5; border-bottom-width: 2px; border-radius: 1mm; padding: 0 1.2mm; background: #fff; }
 </style>
 </head>
 <body>
 
 <div class="cover">
-  <h1>크로마 로드 <span style="font-size:15pt;color:#5b5670">Chroma Road</span></h1>
-  <div class="sub">음악이 길이 되는 색 타일 플랫포머 + 확률을 설계하는 로그라이트 빌드</div>
-  <img class="hero" src="../progress/img/20261214-1658_17_grieg-pillars.png" alt="스테이지 3 화면" />
+  <h1>ECHO DUEL <span style="font-size:15pt;color:#4f5870">과거의 나와 벌이는 1대1 결투</span></h1>
+  <div class="sub">내가 이긴 방식이 다음 상대가 된다 — 습관을 배우는 상대와 싸우는 2.5D 대전 액션</div>
+  <img class="hero" src="../progress/img/43_home.png" alt="타이틀 화면" />
   <table class="facts">
-    <tr><td>장르</td><td>리듬 플랫포머 + 로그라이트 빌드(상점 업그레이드)</td></tr>
-    <tr><td>플랫폼</td><td>PC 크롬 브라우저, 오프라인 단일 HTML 파일(설치 없이 더블클릭)</td></tr>
-    <tr><td>타깃</td><td>15~25세 웹·모바일 캐주얼 이용자. 리듬게임과 빌드형 로그라이트를 좋아하지만 긴 세션은 부담스러운 사람</td></tr>
-    <tr><td>분량</td><td>튜토리얼 + 3스테이지 + 앙코르 3판, 재도전과 상점 포함 약 12~16분</td></tr>
-    <tr><td>조작</td><td>←→ 이동, Space/↑ 점프, Shift/X 대시(스테이지 2부터)</td></tr>
-    <tr><td>사용 리소스</td><td>회사 리소스팩: 맵 3종(GLB·복셀), 캐릭터 위치(GLB·동작 클립), VFX 시트와 이펙트 규칙(fx_events), 블록 아틀라스. 곡은 퍼블릭 도메인 클래식 4곡을 직접 편곡해 코드로 연주</td></tr>
-    <tr><td>제작</td><td>1인 + AI(Claude Code). 2026-12-14 ~ 12-17</td></tr>
+    <tr><td>장르</td><td>2.5D 1대1 대전 액션 + 기록 기반 성장(로그라이트형 30전 캠페인)</td></tr>
+    <tr><td>플랫폼</td><td>PC 크롬 브라우저. 오프라인 단일 HTML 파일(설치 없이 더블클릭)</td></tr>
+    <tr><td>타깃</td><td>16~29세 PC·웹 액션 게임 이용자. 대전 게임의 손맛은 좋아하지만 사람과의 대전은 부담스러운 사람</td></tr>
+    <tr><td>분량</td><td>튜토리얼 결투 + 6장 30전(결투당 최대 36초). 패배·재도전·결과 화면 포함 약 15~20분</td></tr>
+    <tr><td>조작</td><td><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 이동(←→ 두 번: 달리기) · <kbd>Space</kbd> 점프 · <kbd>Q</kbd> 3연타(공중: 내려 공격) · <kbd>W</kbd> 패링 · <kbd>E</kbd> 회피 · <kbd>R</kbd> 필살기 · <kbd>A</kbd> 시간 능력</td></tr>
+    <tr><td>사용 리소스</td><td>회사 리소스팩: 캐릭터 GLB(검사·마녀·이마젠 도도냥)와 동작 클립·타격 시점(hit_time_sec), 측면 맵 3종 GLB, VFX 시트와 이펙트 규칙(fx_events), 캐릭터 썸네일. 효과음은 WebAudio로 코드 합성</td></tr>
+    <tr><td>제작</td><td>1인 + AI(Claude Code, Codex). 2026-12-14 ~ 12-17</td></tr>
   </table>
 </div>
 
 <section>
 <h2>1. 게임 개요와 타깃</h2>
 <h3>한 줄 소개</h3>
-<p>클래식 곡의 멜로디가 맵 위에 색 타일로 깔리고, <b>마디마다 바뀌는 "지금 색"</b>의 타일만 밟을 수 있습니다. 밟으면 그 색의 악기(킥·스네어·탐)가 울리고, 색마다 움직임(튕김·대시·벽 점프)이 달라집니다. 박자에 맞춰 이어 밟을수록 점수가 곱해지고, 시간에 따라 오르는 <b>실패선</b>을 앞서야 곡을 끝까지 연주할 수 있습니다.</p>
-
-<h3>왜 만들었나 (제작 동기)</h3>
+<p>결투에서 이기면 <b>방금 싸운 나의 입력 기록</b>이 다음 결투의 상대가 됩니다. 상대는 내 기록을 그대로 반복하지 않고, 내가 자주 쓴 연계와 공격 간격을 배워 <b>먼저 막고 반격</b>합니다. 이기려면 내 습관을 스스로 바꿔야 합니다.</p>
+<h3>제작 동기</h3>
 <ul>
-  <li><b>플랫포머의 손맛과 리듬게임의 몰입을 한 조작으로.</b> 리듬게임은 노트를 "치는" 게임이고 플랫포머는 길을 "지나는" 게임입니다. 둘을 합치면 <b>잘 지나가는 것이 곧 연주</b>가 됩니다. 실수하면 음악이 얇아지고, 잘하면 곡이 완성됩니다.</li>
-  <li><b>레벨을 손으로 짜지 않고 악보에서 만든다.</b> 멜로디 음 하나 = 타일 하나(x = 박 위치, 높이 = 음높이)라서 곡을 바꾸면 새 레벨이 생깁니다. 혼자 4일 안에 3스테이지를 만들 수 있었던 이유이자 확장 계획의 핵심입니다.</li>
-  <li><b>로그라이트 빌드로 반복 동기를.</b> Balatro처럼 확률과 배수를 설계하는 재미를 넣었습니다. 상점에서 "어느 색이 더 자주 나오게 할지"를 사면 타일 배치와 마디 색이 함께 바뀌어, 같은 곡도 다르게 풀립니다.</li>
+  <li><b>대전 게임의 진입 장벽.</b> 대전 액션은 손맛이 좋지만, 처음 하는 사람은 모르는 사람에게 지는 경험부터 합니다. 상대가 "과거의 나"라면 지는 이유가 곧 내 버릇이라 납득하기 쉽고, 부담 없이 혼자 연습할 수 있습니다.</li>
+  <li><b>같은 버튼만 누르는 플레이를 깨기.</b> 일반 AI는 정해진 패턴을 외우면 끝납니다. 이 게임은 반대로 상대가 <b>나를 외웁니다</b>. 잘 통하던 3연타가 다음 판에 간파당하면, 플레이어는 자연스럽게 패링·회피·타이밍 바꾸기를 찾게 됩니다.</li>
+  <li><b>짧은 세션.</b> 결투 하나가 최대 36초라 웹에서 바로 켜고 몇 판만 해도 성장을 느낍니다.</li>
 </ul>
-
 <h3>타깃과 근거</h3>
 <table>
-  <tr><th>누구</th><th>무엇을 원하나</th><th>이 게임이 주는 것</th></tr>
-  <tr><td>리듬게임 이용자</td><td>음악에 맞춰 손이 맞아떨어지는 쾌감</td><td>밟는 순간 그 타일의 멜로디 음과 색 드럼이 울림(멜로디는 밟아야만 연주됨), 박마다 타일이 번쩍임, 곡에 맞춰 앞에 나타나는 별이 놓침 없는 완주 루트를, 다음 음 링이 착지 타이밍을 보여 줌(판을 만들 때 봇이 그 루트를 실제로 달려 보장), 마디 경계 여유(예고 박에는 다음 색도, 바뀐 직후 0.25박은 이전 색도 밟힘), Perfect 판정, 족보</td></tr>
-  <tr><td>로그라이트 빌드 이용자</td><td>선택이 쌓여 점수가 터지는 순간</td><td>색 확률·콤보·벌점 업그레이드, 곱셈 점수(콤보 × 족보 × Perfect)</td></tr>
-  <tr><td>짧게 하는 캐주얼 이용자</td><td>설명 없이 바로, 한 판 1분</td><td>스테이지 1판 약 1분, 실패해도 바로 처음부터, 말 대신 행동으로 배우는 튜토리얼</td></tr>
+  <tr><th>대상</th><th>원하는 것</th><th>이 게임이 주는 것</th></tr>
+  <tr><td>16~29세 액션·대전 게임 이용자</td><td>타격감, 실력이 느는 감각</td><td>3연타·패링 반사·공중 내려찍기, 판마다 달라지는 상대</td></tr>
+  <tr><td>대전은 좋지만 사람과의 PvP가 부담스러운 사람</td><td>혼자서도 "사람 같은" 상대</td><td>내 기록으로 움직이는 상대, 패배 이유를 보여 주는 행동 분석</td></tr>
+  <tr><td>짧게 즐기는 웹·캐주얼 이용자</td><td>설치 없이 몇 분</td><td>더블클릭 실행, 36초 결투, 자동 저장과 이어하기</td></tr>
 </table>
-<p class="small">분위기 참고: 정밀 점프와 즉시 재시작(Super Meat Boy), 규칙을 바꾸면 길이 생기는 퍼즐감(FEZ), 차분한 색 연출(Monument Valley), 어둠의 압박(Little Nightmares), 확률 빌드(Balatro). 메커니즘과 분위기만 참고했고 이름·캐릭터·레벨·외형은 가져오지 않았습니다.</p>
+<div class="shots">
+  <figure><img src="../progress/img/43_check.png" alt="" /><figcaption>바닥의 칸이 실제 공격 범위. 패링(금색 원)으로 마법탄을 되받아칩니다.</figcaption></figure>
+  <figure><img src="../progress/img/43_assist.png" alt="" /><figcaption>후반: 두 전투 전의 나(보라)가 기록된 공격으로 협공합니다.</figcaption></figure>
+</div>
 </section>
 
 <section>
 <h2>2. 핵심 재미와 코어 루프</h2>
 <h3>핵심 재미 세 가지</h3>
 <ol>
-  <li><b>색 = 악기 = 동작:</b> 마디마다 활성 색이 하나뿐이라 <b>마디마다 이동 방식이 바뀝니다.</b>
-    <table>
-      <tr><th>색</th><th>악기</th><th>동작</th><th>레벨에서 쓰이는 곳</th></tr>
-      <tr><td><span class="chip r">빨강</span></td><td>킥</td><td>밟으면 튀어 오름(점프 키를 누르고 있으면 더 높이)</td><td>빨강 마디는 2칸씩 높아지는 계단 → 튕겨서 오름</td></tr>
-      <tr><td><span class="chip y">노랑</span></td><td>스네어</td><td>밟으면 공중 대시 1회 충전</td><td>노랑 마디의 구덩이 다리는 하나 걸러 → 대시로 건넘</td></tr>
-      <tr><td><span class="chip b">파랑</span></td><td>탐(음 높이)</td><td>벽에 붙으면 미끄러지고 벽 점프</td><td>파랑 마디마다 굴뚝(떠 있는 벽 + 솟은 벽) → 지그재그 벽 점프로 올라 꼭대기에 섬</td></tr>
-    </table>
-  </li>
-  <li><b>음악이 보상이자 압박:</b> 플레이어가 앞으로 가야 곡이 진행됩니다. 곡은 플레이어 속도를 따라 마디마다 템포를 0.75~1.5배 사이에서 맞춰, 놓치거나 떨어져 밀려도 몇 마디 안에 다시 정박이 됩니다. 멈추면 드럼·베이스만 도는 대기 루프입니다. 실패선이 가까워지면 화음 악기가 빠지고 화면이 어두워지며, 콤보가 이어지면 화면이 밝아집니다.</li>
-  <li><b>곱셈 점수와 족보:</b> 점수 = (기본 10 + 족보 칩) × 콤보 배수 × 족보 배수 × Perfect 1.5. 밟은 색의 순서가 족보가 됩니다 — 화음(같은 색 3번), 아르페지오(빨→노→파), 코다(같은 색 5번 + Perfect). 정박에 밟으면 Perfect.</li>
+  <li><b>나를 이기는 재미.</b> 상대의 체력 바 위에는 "과거의 나"라고 표시됩니다. 지난 판의 내가 쓰던 거리, 3연타 타이밍, 회피 후 공격을 상대가 그대로 들고 나옵니다.</li>
+  <li><b>읽고 읽히는 심리전.</b> 상대가 내 연계를 예측하면 <b>READ</b>(간파)가 뜨고 막힙니다. 일부러 기다렸다가 상대의 예측 방어가 끝난 뒤 치면 <b>BREAK</b>(예측 격파)로 큰 피해를 줍니다. 공격 직전에 W를 누르면 <b>정밀 패링</b>으로 경직과 반사를 얻습니다.</li>
+  <li><b>타격감.</b> 3타째에 상대가 떠오르고(에어본), 타격 순간 화면이 잠깐 멈추며(히트스톱), 패링하면 금색 섬광과 함께 마법탄이 되돌아갑니다. 앞뒤로 움직일 수 있는 2.5D 전장에서 줄을 바꿔 피하고, 공중에서 내려찍습니다.</li>
 </ol>
-
 <h3>코어 루프</h3>
 <div class="loop">
-  <div><b>① 연주</b>지금 색 타일을 박자에 맞춰 밟고, 색마다 다른 동작으로 길을 연다</div>
-  <div class="arrow">→</div>
-  <div><b>② 점수 vs 실패선</b>콤보·족보·Perfect로 점수를 곱해 오르는 실패선을 앞선다</div>
-  <div class="arrow">→</div>
-  <div><b>③ 공명석</b>클리어하면 실패선을 넘긴 점수 100점마다 공명석 1개(앙코르는 2배)</div>
-  <div class="arrow">→</div>
-  <div><b>④ 상점</b>색 확률·콤보 증가폭·실수 벌점을 사서 다음 곡이나 앙코르에 도전</div>
+  <div><b>① 결투</b>최대 36초, 상대 체력을 0으로</div><div class="arrow">→</div>
+  <div><b>② 기록</b>승리 시 내 입력이 저장되고 행동 5종을 분석</div><div class="arrow">→</div>
+  <div><b>③ 선택</b>다음 영웅과 시간 능력 1개 선택, 자리 교대</div><div class="arrow">→</div>
+  <div><b>④ 학습한 나</b>상대가 내 습관을 예측하며 등장</div>
 </div>
-<p>실수(놓침·추락)하면 콤보가 반으로 줄고 벌점(60 + 점수의 30%, 점수의 80% 상한)을 받습니다. 실패선은 처음 11초 유예 뒤 가속하며 오르므로, <b>한두 번 실수는 만회할 수 있지만 실수가 쌓이면 따라잡힙니다.</b> 리듬에 맞춰 한 번에 가는 것이 가장 좋도록 설계했습니다.</p>
-<div class="shots">
-  <figure><img src="../progress/img/20261214-1426_14_fx-popup.png" /><figcaption>밟으면 타일 색 불꽃과 +점수, 위에 지금 색과 점수</figcaption></figure>
-  <figure><img src="../progress/img/20261214-1331_10_result-shop.png" /><figcaption>결과 화면과 상점: 공명석으로 확률과 규칙을 산다</figcaption></figure>
-</div>
+<p>지면 같은 상대에게 재도전합니다(상대 기록은 유지). 이기면 내가 새 기록이 되어 다음 상대가 더 강해집니다. 결국 플레이어는 <b>매 판 조금씩 다른 방식으로 이겨야</b> 합니다. 이 부담이 반복 플레이의 동기입니다.</p>
+<h3>성장과 선택</h3>
+<table>
+  <tr><th>요소</th><th>내용</th></tr>
+  <tr><td>영웅 2명</td><td>검사: 근접 3연타, 3타 띄우기, 공중 내려찍기, 화염 필살기 / 마녀: 원거리 마법탄, 공중에서 아래로 마법탄, 빙결 필살기</td></tr>
+  <tr><td>시간 능력(결투당 1회)</td><td>되감기(2초 전 위치·체력으로 복귀) · 잔상(직전 공격을 0.4초 뒤 다시 발동) · 시간 정지(상대와 탄환 0.7초 정지). 승리 후 다음 판 능력을 고르고, 상대도 지난 판에 내가 고른 능력을 씁니다.</td></tr>
+  <tr><td>행동 분석 5종</td><td>3타 완주, 회피 후 공격, 근접 필살기, 패링 선호, 피격 후 후퇴. 성공률이 높은 행동을 상대가 "습득"합니다. 항목을 누르면 그 장면 리플레이로 이동합니다.</td></tr>
+</table>
 </section>
 
 <section>
 <h2>3. 플레이 흐름과 튜토리얼 설계</h2>
-<h3>플레이 흐름 (약 12~16분)</h3>
-<table>
-  <tr><th>순서</th><th>곡 (퍼블릭 도메인, 직접 편곡)</th><th>맵</th><th>새로 배우는 것</th></tr>
-  <tr><td>튜토리얼</td><td>캐논 D장조 — 파헬벨, 84 BPM</td><td>성길 앞부분</td><td>이동·점프, 지금 색만 밟힘, 색 예고 깜빡임, 구덩이 다리</td></tr>
-  <tr><td>스테이지 1</td><td>아이네 클라이네 나흐트무지크 — 모차르트, 116 BPM</td><td>에버모어 성길</td><td><span class="chip r">빨강 튕김</span></td></tr>
-  <tr><td>스테이지 2</td><td>지옥의 갤롭 — 오펜바흐, 144 BPM</td><td>시머링 샌즈 유적길</td><td><span class="chip y">노랑 대시</span> + 빨강</td></tr>
-  <tr><td>스테이지 3</td><td>산속 마왕의 궁전에서 — 그리그, 104 BPM</td><td>마녀의 숲 밤길</td><td><span class="chip b">파랑 굴뚝 벽 점프</span> + 세 동작 혼합</td></tr>
-  <tr><td>앙코르</td><td>클리어한 곡을 템포 1.25배로</td><td>같은 맵</td><td>더 엄격한 실패선, 공명석 2배</td></tr>
+<h3>전체 흐름(30전, 6장, 지역 3곳)</h3>
+<table class="nowrap">
+  <tr><th>장</th><th>결투</th><th>상대</th><th>배우는 것</th></tr>
+  <tr><td>각성</td><td>1</td><td>도도냥(이마젠)</td><td>튜토리얼. 이동·3연타·패링·공격 범위 읽기</td></tr>
+  <tr><td>잔상</td><td>2~6</td><td>직전 승리의 나</td><td>자리 교대, 내 연계를 예측하는 상대(READ)</td></tr>
+  <tr><td>기억</td><td>7~12</td><td>공격 빈도가 가장 높았던 나</td><td>공격만으로는 안 통함 → 패링·회피 섞기</td></tr>
+  <tr><td>후회</td><td>13~18</td><td>가장 많이 진 상대(무패면 직전의 나)</td><td>약점 극복, BREAK로 예측 깨기</td></tr>
+  <tr><td>모순</td><td>19~24</td><td>직전의 나 + 두 판 전의 나(협공)</td><td>두 방향 공격 관리, 줄 바꿔 피하기</td></tr>
+  <tr><td>초월</td><td>25~30</td><td>모든 승리의 기억을 합친 나</td><td>체력 절반에서 각성하는 최종 결투 → 엔딩과 전체 기록 보기</td></tr>
 </table>
-
-<h3>튜토리얼: 글이 아니라 행동으로</h3>
+<p>지역은 10전마다 에버모어 성길 → 시머링 샌즈 → 마녀의 숲으로 바뀝니다(회사 맵 3종). 상대 공격력은 판마다 약 1%씩 오릅니다.</p>
+<h3>튜토리얼 설계: "말보다 화면"</h3>
 <ul>
-  <li><b>짧은 맵에서 죽으면서 배운다.</b> 튜토리얼은 성길 앞 72m만 쓰고, 실패선이 아주 느립니다(배율 0.23). 떨어져도 구덩이 바로 앞에서 다시 시작합니다.</li>
-  <li><b>안내는 한 줄씩, 행동하면 넘어간다.</b> 7단계 안내가 화면 아래에 뜨고, 그 행동(달리기 → 타일 밟기 → 색이 바뀌는 것 보기 → 다리 건너기 …)을 하면 다음 문장으로 바뀝니다. 읽지 않아도 진행됩니다.</li>
-  <li><b>동작은 스테이지마다 하나씩.</b> 각 스테이지의 처음 두 마디는 새 동작의 색 타일만 나오는 연습 구간입니다. 위험이 없는 곳에서 먼저 써 보고, 그다음 구덩이·높은 곳에서, 마지막 스테이지에서 섞어서 씁니다.</li>
-  <li><b>예고로 배우게.</b> 마디 마지막 박에 다음 색 타일이 깜빡이고, 비활성 색은 흐리게 보여 "지금 밟을 수 있는 것"이 항상 보입니다.</li>
+  <li><b>첫 상대는 도도냥.</b> 시간 능력이 없고 패턴이 단순한 상대로, 조작만 익히면 이길 수 있습니다. 시작 화면과 일시정지 화면에 조작표를 보여 줍니다.</li>
+  <li><b>시간에 맞춘 안내 문구.</b> 첫 결투 상단 문구가 차례로 바뀝니다: 이동과 달리기 → Q 세 번으로 띄우기 → 점프 후 Q 공중 공격 → 맞기 직전 W 패링 → "바닥의 청록색은 내 범위, 붉은색은 상대 범위, ↑↓로 비켜서면 피한다".</li>
+  <li><b>공격 범위를 바닥에 그립니다.</b> 판정에 쓰는 상자를 그대로 바닥 칸으로 그려, 앞뒤로 얼마나 닿는지 보입니다. 상대 공격은 붉은 칸과 "! 0.4s" 예고로 먼저 알려 줍니다.</li>
+  <li><b>장마다 한 줄 팁</b>으로 새 규칙(예측, 협공, 각성)을 알려 주고, 결과 화면에서 패배 원인과 다음 상대의 성향을 설명합니다.</li>
+  <li><b>실패해도 손해가 작게.</b> 패배하면 같은 상대에 바로 재도전, 승리마다 자동 저장되어 이어하기가 가능합니다.</li>
 </ul>
-<div class="shots">
-  <figure><img src="../progress/img/20261214-1342_11_tutorial.png" /><figcaption>튜토리얼: 행동하면 바뀌는 한 줄 안내</figcaption></figure>
-  <figure><img src="../progress/img/20261214-1659_18_mozart-red.png" /><figcaption>스테이지 1 연습 구간: 빨강 튕김 계단</figcaption></figure>
+<div class="shots tight">
+  <figure><img src="../progress/img/43_range.png" alt="" /><figcaption>첫 결투: 안내 문구와 바닥에 그려진 3연타 범위</figcaption></figure>
+  <figure><img src="../progress/img/43_result.png" alt="" /><figcaption>결과 화면: 행동 분석(금색 = 상대가 습득), 능력·영웅 선택</figcaption></figure>
 </div>
 </section>
 
 <section>
 <h2>4. 기술 구조</h2>
-<h3>제약과 선택</h3>
 <table>
-  <tr><th>제약</th><th>선택</th><th>이유</th></tr>
-  <tr><td>오프라인, 설치 없이 크롬에서 실행</td><td>three.js + TypeScript + Vite, <code>vite-plugin-singlefile</code></td><td>GLB·PNG·복셀·코드를 base64로 넣은 HTML 1개(약 14MB). file://에서 옆 파일을 못 읽는 문제가 없다</td></tr>
-  <tr><td>회사 리소스 필수</td><td>GLTFLoader + AnimationMixer, 복셀 격자 충돌</td><td>리소스팩이 three.js 기준. 맵 복셀(gzip)을 크롬 내장 DecompressionStream으로 풀어 한 줄(z) 격자로 AABB 충돌, 물리 엔진 없음</td></tr>
-  <tr><td>음원 저작권</td><td>WebAudio 합성 + 직접 편곡한 퍼블릭 도메인 곡</td><td>외부 음원 파일 0개. 악보를 코드로 적고(16칸 드럼 문자열 등) 신스로 연주</td></tr>
-  <tr><td>외부 전송 금지</td><td>localStorage 저장만</td><td>공명석·업그레이드·튜토리얼 완료 여부를 로컬에만 저장</td></tr>
+  <tr><th>영역</th><th>구현</th></tr>
+  <tr><td>빌드</td><td>TypeScript + three.js(로컬 번들) + Vite + vite-plugin-singlefile. 모델·텍스처·코드를 HTML 한 파일(약 17MB)에 넣어 인터넷 없이 file://로 실행. 외부 요청·팝업·다운로드 없음</td></tr>
+  <tr><td>결투 시뮬레이션</td><td><code>duel.ts</code>: 60Hz 고정 틱, 시드 난수. 같은 시드와 입력이면 매번 같은 결과(결정적). 판정은 x·높이·깊이 상자, 물리 엔진 없이 직접 계산</td></tr>
+  <tr><td>기록과 재현</td><td>틱마다 입력을 2바이트로 저장(36초 ≈ 4KB). 저장본은 입력과 시드만 남기고, 불러올 때 시뮬레이션을 다시 돌려 체력까지 일치하는지 검증(불일치면 거부). localStorage만 사용</td></tr>
+  <tr><td>습관 학습 AI</td><td><code>imitation.ts</code>: 승리 기록에서 거리별 행동 빈도, 공격 간격, 연계 비율, 회피 후 공격 등 5개 습관을 뽑아 상대 행동을 정함. 익힌 간격에 맞춰 방어를 먼저 예약(READ), 예약이 빗나가면 빈틈(BREAK)</td></tr>
+  <tr><td>캐릭터와 동작</td><td>리소스팩 GLB의 동작 클립을 프레임 상태로 샘플링. 타격 시점은 팩의 hit_time_sec에 맞추고, 달리기는 이동 거리로 보폭을 계산해 다리 IK로 발이 밀리지 않게 보정</td></tr>
+  <tr><td>이펙트·사운드</td><td>팩 VFX 시트를 fx_events 규칙대로 재생. 효과음은 WebAudio 오실레이터·노이즈로 합성(외부 음원 없음). 히트스톱·피격 섬광</td></tr>
+  <tr><td>2.5D</td><td>측면 맵 위에 깊이 ±2.55m 전장. 공격·탄환 판정과 AI 추적에 깊이 반영, 범위 표시는 바닥 투영</td></tr>
 </table>
-
-<h3>모듈 구성</h3>
-<table>
-  <tr><th>모듈</th><th>하는 일</th></tr>
-  <tr><td>음악(Conductor)</td><td>마디 단위로 미리 예약 연주. 마디 경계마다 플레이어 위치와 속도로 다음 마디 템포를 정해 마디 끝에서 곡과 플레이어가 만나게 함(자동 박자 맞춤, 0.75~1.5배). 4박 이상 앞서면 곡 위치를 플레이어 마디로 옮기고, 4박 넘게 뒤처지면 대기 루프. 멜로디는 자동 연주하지 않고 밟은 타일의 음만 울림(박자 격자까지 0.05초 이내면 격자에 맞춤)</td></tr>
-  <tr><td>레벨 생성(scoreTiles)</td><td>멜로디 → 타일(x = 박 위치, 높이 = 음높이), 색은 시드 확률표. 마디마다 활성 색 타일 보장, 색 동작에 맞춰 모양 변경(빨강 계단, 노랑 다리 솎기, 파랑 굴뚝)</td></tr>
-  <tr><td>물리(PlatformerBody)</td><td>코요테 타임, 점프 버퍼, 가변 점프, 벽 미끄러지기·벽 점프, 튕김, 대시, 한쪽 방향 발판</td></tr>
-  <tr><td>점수·저장(ScoreKeeper, save)</td><td>족보 판정, 곱셈 점수, 실패선(유예 + 가속), 상점 업그레이드 효과</td></tr>
-  <tr><td>연출(Effects)</td><td>VFX 시트 재생기: 리소스팩 <code>fx_events.json</code> 규칙(타격 시점, 위치, 투사체)을 그대로 실행. 클리어 시 주문 동작의 <code>hit_time_sec</code>에 마법탄 발사</td></tr>
-</table>
-
-<h3>AI와 함께 만든 검증 파이프라인</h3>
-<p>수치는 모두 <code>balance.ts</code> 한 곳에 두고, 커밋 전마다 <code>npm run check</code>가 아래를 자동으로 돌립니다(44항목, 약 2분).</p>
-<ol>
-  <li><b>빌드된 단일 HTML을 헤드리스 크롬 file://로 열어</b> 자가 검사 시나리오(자동 플레이 → 실패 → 재시작 → 클리어 → 상점 구매·저장 → 스테이지 3 앙코르)를 실행하고 결과를 확인</li>
-  <li><b>음량 검사:</b> 모든 곡을 OfflineAudioContext로 렌더링해 클리핑(피크 0.95 미만) 확인</li>
-  <li><b>플레이 봇(Node):</b> 실제 맵·물리·음악 규칙으로 모든 판을 끝까지 달림. 조작 후보(뛰기, 공중 조향, 대시, 기둥 오르기)를 물리 복사로 미리 시험해 고른다. 골 도달, <b>닿을 수 없는 활성 타일 0</b>, 스테이지마다 새 동작을 실제로 썼는지 확인</li>
-  <li><b>밸런스 시뮬레이터:</b> 실제 코스로 "Perfect 70% 플레이어"를 판마다 300번 돌려 실수 횟수별 통과율을 잼. 목표(본편: 실수 2번 85% 이상 통과·4번 20% 이하)에 맞는 실패선 배율을 자동 탐색</li>
-</ol>
-<p class="small">git pre-commit 훅이 회사 리소스(GLB·PNG·맵), dist, 대화 원본, 이메일 주소가 공개 저장소에 올라가는 것을 막습니다.</p>
+<h3>품질 확인 자동화</h3>
+<ul>
+  <li><code>npm run check</code>: 빌드 → 학습 테스트 → 30전 자동 완주 시뮬레이션(재현·저장 복원·구버전 호환 포함) → 오프라인 크롬 file:// 실행 검사(패링, 반사, 일시정지, 승리, 리플레이, 자리 교대, 패배·재도전, 2.5D 이동, 달리기, 공중 공격)와 스크린샷. 커밋 전마다 실행</li>
+  <li>예: "AI 시뮬레이션 48회 시도 30승", "30전 저장본을 다시 돌려 모든 프레임 일치"</li>
+</ul>
+<div class="shots">
+  <figure><img src="../progress/img/43_replay.png" alt="" /><figcaption>리플레이: 입력만으로 결투 전체를 다시 계산해 재생</figcaption></figure>
+  <figure><img src="../progress/img/43_time.png" alt="" /><figcaption>시간 능력: 시간 정지</figcaption></figure>
+</div>
 </section>
 
 <section>
 <h2>5. 확장 및 상업화 계획</h2>
-<h3>확장: "곡을 넣으면 레벨이 생긴다"</h3>
+<h3>확장</h3>
 <ul>
-  <li><b>곡 팩:</b> 레벨이 악보에서 생성되므로 곡 추가 비용이 작습니다. 퍼블릭 도메인 클래식(베토벤·드뷔시·차이콥스키 등)으로 무료 확장, 이후 인디 작곡가와 수익 배분 계약으로 오리지널 곡 팩.</li>
-  <li><b>MIDI 가져오기와 공유 코스:</b> 이용자가 MIDI를 넣으면 코스를 만들고, 시드(코스 + 색 확률)를 코드로 공유. 생성 규칙 검사(닿을 수 없는 타일 0)는 이미 자동화되어 있어 UGC 품질 관리에 그대로 씁니다.</li>
-  <li><b>새 색과 동작:</b> 악기가 늘면 동작도 늘어납니다(예: 심벌 = 활공, 베이스 = 낙하 가속). 색 확률 빌드와 맞물려 빌드 다양성이 커집니다.</li>
-  <li><b>오늘의 악보:</b> 매일 같은 시드로 전 세계가 같은 코스를 연주하고 점수를 비교(온라인 기능은 정식 출시 버전에서).</li>
-  <li><b>모바일:</b> 좌우 이동 + 점프 + 대시 3버튼이라 터치로 옮기기 쉽고, 한 판 1분이라 모바일 세션에 맞습니다.</li>
+  <li><b>비동기 PvP "남의 메아리".</b> 기록이 입력 4KB뿐이라 서버 비용이 작습니다. 다른 플레이어의 승리 기록과 싸우는 랭크전, 친구의 기록에 도전장 보내기.</li>
+  <li><b>영웅 추가.</b> 리소스팩의 이마젠 8종을 플레이어블로. 영웅마다 습관 분석 항목이 달라 새 심리전이 생깁니다.</li>
+  <li><b>주간 메아리 챌린지.</b> 모두가 같은 "주간 기록"과 싸우고 처치 시간으로 순위.</li>
+  <li><b>관전·공유.</b> 리플레이가 입력만으로 재생되므로 명장면 공유 링크를 가볍게 만들 수 있습니다.</li>
 </ul>
-
 <h3>상업화</h3>
 <table>
-  <tr><th>단계</th><th>모델</th><th>내용</th></tr>
-  <tr><td>1. PC 출시</td><td>유료 패키지(Steam, 저가)</td><td>본편 곡 10~12개 + 앙코르·오늘의 악보. 리듬·로그라이트 장르는 PC 유료 구매층이 두텁다</td></tr>
-  <tr><td>2. 곡 팩 DLC</td><td>장르별 곡 팩</td><td>클래식 확장(저가), 오리지널·라이선스 곡 팩. 곡이 곧 레벨이라 제작 비용 대비 콘텐츠가 크다</td></tr>
-  <tr><td>3. 모바일</td><td>무료 + 곡 팩 구매, 꾸미기</td><td>캐릭터 스킨, 타일 테마, 밟을 때 소리 세트(드럼 킷) 같은 꾸미기 상품. 점수에 영향을 주는 상품은 팔지 않는다</td></tr>
+  <tr><th>모델</th><th>내용</th><th>주의</th></tr>
+  <tr><td>외형 판매</td><td>영웅 스킨, 잔상 색, 패링 섬광 이펙트</td><td>능력치 판매 없음(대전 공정성)</td></tr>
+  <tr><td>시즌 패스</td><td>시즌마다 새 장(챕터)과 상대 규칙, 보상은 외형 위주</td><td>무료 트랙으로도 모든 결투 가능</td></tr>
+  <tr><td>영웅 해금</td><td>신규 영웅 개별 구매 또는 플레이로 해금</td><td>출시 직후 밸런스 검증 기간</td></tr>
 </table>
-<div class="note"><b>지키는 원칙:</b> 확률 업그레이드는 게임 안 재화(공명석)로만 얻습니다. 돈으로 실력이나 확률을 사지 않게 해서 리듬게임의 공정성과 "내가 잘해서 터졌다"는 쾌감을 지킵니다.</div>
-
 <h3>위험과 대응</h3>
-<table>
-  <tr><th>위험</th><th>대응</th></tr>
-  <tr><td>리듬 + 플랫포머가 어렵게 느껴짐</td><td>소리는 항상 박자 격자에 맞춰 울려 "틀려도 음악은 맞게" 들림. 실패선 배율과 연습 구간으로 난이도를 숫자로 조절, 시뮬레이터로 통과율 확인</td></tr>
-  <tr><td>생성 레벨의 품질 편차</td><td>플레이 봇과 도달 가능성 검사를 생성 규칙 변경마다 자동 실행(지금도 커밋마다 실행 중)</td></tr>
-  <tr><td>곡 라이선스 비용</td><td>퍼블릭 도메인 클래식으로 기본 콘텐츠, 라이선스 곡은 DLC로 분리해 수익과 연동</td></tr>
-</table>
+<ul>
+  <li><b>판정 패치 시 옛 기록이 재현되지 않음</b> → 저장본에 버전을 넣고 버전별 판정을 유지(현재도 구버전 기록 복원 지원).</li>
+  <li><b>학습 AI가 너무 강하거나 약함</b> → 상대 공격력 상승률과 예측 확률을 수치 파일에서 조정, 패배 횟수 기반 보정.</li>
+</ul>
 </section>
 
 <section>
 <h2>부록. AI 활용 방식</h2>
+<table>
+  <tr><th>도구</th><th>쓴 곳</th></tr>
+  <tr><td>Claude Code (Claude Opus)</td><td>기획 정리, 초기 엔진(빌드·맵·캐릭터 로딩), 2.5D 깊이 판정, 달리기, 조작 변경, 문서와 제출 자동화</td></tr>
+  <tr><td>Codex</td><td>결투 시뮬레이션, 습관 학습 AI, 패링·READ/BREAK, 저장·리플레이, 30전 캠페인과 검사</td></tr>
+</table>
+<h3>방향 전환 기록(모두 4일 안에)</h3>
+<ol>
+  <li><b>크로마 로드</b>(음악 색 타일 플랫포머) → 플레이해 보니 곡과 박자가 어긋나는 느낌이 해결되지 않아 중단.</li>
+  <li><b>황혼의 수호자</b>(웨이브 액션) → <b>시간의 군단</b>(과거 루프 분신과 협력) → 협력보다 대결이 더 긴장감 있다고 판단.</li>
+  <li><b>ECHO DUEL</b>(과거의 나와 1대1) 확정 → 플레이 피드백으로 2.5D 이동, 공중 공격, 달리기, 범위 바닥 표시를 추가.</li>
+</ol>
+<h3>AI와 일하는 원칙</h3>
 <ul>
-  <li><b>도구:</b> Claude Code(Claude Opus 5.5). 기획 토론, 코드 작성, 빌드·검사 실행, 문서 작성까지 같은 대화에서 진행. 전체 대화는 AI 과정 기록 MD에 정리했습니다.</li>
-  <li><b>규칙 문서로 AI를 묶었다:</b> 프로젝트 <code>CLAUDE.md</code>에 과제 규칙(오프라인, 기존 작업물 재사용 금지, 회사 리소스 비공개, 수치는 balance.ts 한 곳)을 적어 AI가 매번 지키게 했습니다.</li>
-  <li><b>목표와 검증 기준을 먼저 적고 자동으로 진행:</b> <code>docs/GOALS.md</code>에 마일스톤마다 "검증 기준"을 적고, AI가 구현 → <code>npm run check</code> → 통과하면 작은 단위로 커밋하는 흐름으로 진행했습니다. 사람은 기획 갈림길(룰렛 대신 음악 박자, 실패선, 앙코르, 색 동작)에서만 결정했습니다.</li>
-  <li><b>AI가 만든 코드를 AI가 만든 검사로 확인:</b> 플레이 봇, 밸런스 시뮬레이터, 자가 검사가 "AI가 그럴듯하게 썼지만 실제로는 안 되는 것"을 잡았습니다. 예: 처음 안(악기별 3줄 악보)은 위 줄에 올라갈 방법이 없다는 것을 봇이 발견해 규칙을 바꿨고, 실패선 숫자는 시뮬레이터 탐색으로 정했습니다.</li>
-  <li><b>사람이 직접 해 보고 방향을 바꿨다:</b> 첫 완성본을 해 본 뒤 "너무 단순한 플랫포머"라는 판단으로 색 동작(튕김·대시·벽 점프)을 넣었습니다. 기존 검사 덕분에 큰 변경을 반나절 안에 안전하게 넣었습니다.</li>
-</ul>
-<h3>저작권과 라이선스</h3>
-<ul>
-  <li>아트: 넷마블네오 제공 리소스팩(과제 용도로만 사용, 재배포하지 않음).</li>
-  <li>음악: 파헬벨·모차르트·오펜바흐·그리그의 퍼블릭 도메인 곡을 직접 편곡, WebAudio로 합성(녹음 파일 없음).</li>
-  <li>라이브러리: three.js(MIT), Vite·vite-plugin-singlefile(MIT, 빌드 도구). 폰트는 시스템 기본 글꼴.</li>
+  <li><b>완료 기준 = 빌드된 HTML에서 동작.</b> AI가 "됐다"고 해도 오프라인 크롬 자동 검사를 통과해야 커밋.</li>
+  <li><b>AI가 만든 코드를 AI가 만든 검사로 확인.</b> 30전 자동 완주, 프레임 단위 재현 비교가 판정 버그와 저장 불일치를 여러 번 잡았습니다.</li>
+  <li><b>결정은 사람이.</b> 장르 전환, 조작 키, 공격 범위 같은 감각적 판단은 직접 플레이 후 결정하고, AI에는 선택지와 근거를 요청했습니다.</li>
+  <li><b>작은 커밋.</b> 기능 하나·확인 하나 단위로 커밋해 되돌리기 쉽게 유지(예: 조작 키 변경을 한 번에 되돌림).</li>
 </ul>
 </section>
 

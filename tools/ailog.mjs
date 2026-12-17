@@ -31,13 +31,16 @@ function mask(text) {
 }
 
 /** 시스템이 붙인 안내(system-reminder 등)는 대화가 아니라서 뺀다 */
-const stripSystem = (s) => s
+// 다른 모델로 넘어갈 때 앱이 붙이는 인계문은 대화가 아니므로 실제 사용자 문장("User message:" 뒤)만 남긴다.
+const stripHandoff = (s) => (/^Context handoff/.test(s) ? (s.split(/\nUser message:\n/)[1] ?? "") : s);
+const stripSystem = (s) => stripHandoff(s)
     .replace(/<t3_context[\s\S]*?<\/t3_context>/g, "")
     .replace(/\[Attached file "([^"]+)" is saved at: [^\]]+\]/g, "")
     .replace(/\[File: ([^;\]]+);[^\]]*\]/g, "(첨부: $1)").replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").replace(/<(command-[\w-]+|local-command-stdout)>[\s\S]*?<\/\1>/g, "").trim();
 
 const toolLine = (p) => {
   const i = p.input ?? {};
+  if (p.name.startsWith("codex:")) return `\`${p.name}\` ${i.description}`;
   const what = i.description ?? i.file_path ?? i.pattern ?? i.query ?? "";
   if (p.name === "AskUserQuestion") return null; // 질문은 아래에서 따로 보여 준다
   if (p.name === "mcp__t3-code__send_to_user") return null;
@@ -47,9 +50,36 @@ const toolLine = (p) => {
 const files = readdirSync(RAW).filter((f) => f.endsWith(".jsonl")).sort();
 const seen = new Set();
 const rows = [];
+// Codex 세션(rollout jsonl)을 Claude 기록과 같은 모양으로 바꾼다. 앱이 붙인 환경 정보와 이전 대화 인계문은 뺀다.
+const codexSkip = /^(<environment_context|<user_instructions|Context handoff|\[Historical|# AGENTS\.md)/;
+function fromCodex(o, f, n) {
+  const p = o.payload ?? {};
+  if (o.type !== "response_item") return null;
+  const base = { uuid: `${f}:${n}`, timestamp: o.timestamp, agent: "Codex" };
+  if (p.type === "message" && p.role === "user") {
+    const text = (p.content ?? []).map((c) => c.text ?? "").join("").trim();
+    if (!text || codexSkip.test(text)) return null;
+    return { ...base, type: "user", message: { content: [{ type: "text", text }] } };
+  }
+  if (p.type === "message" && p.role === "assistant") {
+    const text = (p.content ?? []).map((c) => c.text ?? "").join("").trim();
+    return text && !codexSkip.test(text) ? { ...base, type: "assistant", message: { content: [{ type: "text", text }] } } : null;
+  }
+  if (p.type === "custom_tool_call" || p.type === "function_call") {
+    const raw = String(p.input ?? p.arguments ?? "").replace(/\s+/g, " ").slice(0, 110);
+    return { ...base, type: "assistant", message: { content: [{ type: "tool_use", name: `codex:${p.name}`, input: { description: raw } }] } };
+  }
+  return null;
+}
 for (const f of files) {
+  let n = 0;
   for (const line of readFileSync(join(RAW, f), "utf8").split("\n")) {
     if (!line.trim()) continue;
+    if (f.startsWith("codex_")) {
+      const r = fromCodex(JSON.parse(line), f, n++);
+      if (r) rows.push(r);
+      continue;
+    }
     const o = JSON.parse(line);
     if ((o.type !== "user" && o.type !== "assistant") || o.isSidechain || seen.has(o.uuid)) continue;
     seen.add(o.uuid);
@@ -108,7 +138,7 @@ for (const o of rows) {
       if (p.type === "text" && p.text.trim()) {
         flushTools();
         stats.answers++;
-        out.push(`**🤖 Claude (${time})**\n\n${mask(p.text.trim())}\n`);
+        out.push(`**🤖 ${o.agent ?? "Claude"} (${time})**\n\n${mask(p.text.trim())}\n`);
       } else if (p.type === "tool_use") {
         stats.tools[p.name] = (stats.tools[p.name] ?? 0) + 1;
         if (p.name === "AskUserQuestion") {
@@ -129,7 +159,7 @@ for (const o of rows) {
 flushTools();
 
 const toolTable = Object.entries(stats.tools).sort((a, b) => b[1] - a[1]).map(([n, c]) => `| ${n} | ${c} |`).join("\n");
-const head = `# AI 과정 기록 — 크로마 로드
+const head = `# AI 과정 기록 — ECHO DUEL (초기 기획: 크로마 로드)
 
 넷마블네오 2026 인턴십 AI 활용 테스트. 작업 시작부터 끝까지 AI와 나눈 대화를 시간순으로 정리했습니다.
 
@@ -137,13 +167,14 @@ const head = `# AI 과정 기록 — 크로마 로드
 
 | 도구 | 용도 |
 |---|---|
-| Claude Code (모델: Claude Opus 5.5), T3 Code 앱에서 실행 | 기획 토론, 코드 작성, 빌드·검사 실행, 문서 작성. 로컬 저장소의 파일 읽기·쓰기와 터미널 명령을 AI가 직접 실행 |
-| (AI가 만든) 플레이 봇·밸런스 시뮬레이터·자동 검사 스크립트 | AI가 작성한 검증 도구. 레벨 통과 가능성, 실패선 밸런스, 오프라인 실행을 자동 확인 |
+| Claude Code (모델: Claude Opus 5.5), T3 Code 앱에서 실행 | 기획 토론, 초기 게임(크로마 로드)과 엔진, 2.5D 이동·공중 공격·달리기, 조작 변경, 문서와 제출 자동화. 로컬 저장소의 파일 읽기·쓰기와 터미널 명령을 AI가 직접 실행 |
+| Codex (OpenAI), T3 Code 앱에서 실행 | 장르 전환(액션 → 과거의 나와 결투), 결투 시뮬레이션, 습관 학습 AI, 패링·저장·리플레이, 30전 캠페인 |
+| (AI가 만든) 자동 완주 시뮬레이션·오프라인 크롬 검사 스크립트 | AI가 작성한 검증 도구. 30전 완주, 저장 복원 프레임 일치, 오프라인 실행을 자동 확인 |
 
-외부 생성형 이미지·음악 AI는 쓰지 않았습니다. 곡은 퍼블릭 도메인 클래식을 직접 편곡해 코드(WebAudio)로 연주합니다.
+외부 생성형 이미지·음악 AI는 쓰지 않았습니다. 효과음은 코드(WebAudio)로 합성합니다.
 
 ## 정리 방식
-- 원본: Claude Code 대화 기록(jsonl). 원본은 제출하지 않습니다.
+- 원본: Claude Code와 Codex 대화 기록(jsonl). 원본은 제출하지 않습니다. 같은 기간 이 과제와 무관한 Codex 세션(다른 작업)은 넣지 않았습니다.
 - 남긴 것: 사용자 프롬프트 전부, AI 답변 글 전부, AI가 선택지로 물은 질문과 답, AI가 실행한 도구(명령·파일)는 한 줄 요약.
 - 뺀 것: 도구 실행 결과(빌드 로그 등), AI 내부 추론, 시스템 안내문.
 - 가린 것: 이메일, 전화번호, 계정 이름, 사용자 폴더 경로.

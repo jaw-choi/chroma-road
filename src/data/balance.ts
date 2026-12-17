@@ -250,7 +250,7 @@ export const ENCORE = {
  * 개발 중 테스트 모드를 기본으로 켠다(실패선 0 → 실패해서 처음으로 돌아가지 않음). 주소에 ?real을 붙이면 실제 규칙.
  * 제출 전에 반드시 false로 바꾼다(npm run submit이 true면 멈춘다).
  */
-export const TEST_MODE_DEFAULT = true;
+export const TEST_MODE_DEFAULT = false;
 
 /** 떨어지면 빠진 구덩이 시작보다 이만큼 앞(m)에서 다시 시작 */
 export const RESPAWN_BACK = 2;
