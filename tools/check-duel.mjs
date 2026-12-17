@@ -174,6 +174,34 @@ try {
   await p.click("#quit");
   await k.press("1");
   await k.press("Enter");
+  // Hitting an attacker up close reads COUNTER; D then throws the target away.
+  const opening = () => p.locator(".pop.opening").allTextContents();
+  await k.down("ArrowRight");
+  let duel = await step(0.5);
+  for (let i = 0; i < 60 && duel.units[0].x - duel.units[1].x > 1.9; i++) duel = await step(2 / 60);
+  await k.up("ArrowRight");
+  for (let i = 0; i < 200 && (duel.units[1].stun > 0 || duel.units[0].wind < 16); i++) duel = await step(1 / 60);
+  await k.press("x");
+  for (let i = 0; i < 14 && !(await opening()).length; i++) {
+    await step(1 / 60);
+    await p.evaluate(() => window.testLoop.renderImpact());
+  }
+  assert.deepEqual(await opening(), ["COUNTER!"]);
+  await shot("counter");
+  await step(0.8);
+  await p.evaluate(() => window.testLoop.calm());
+  const thrown = (await step(0)).units[0].x;
+  await k.press("d");
+  for (let i = 0; i < 44; i++) {
+    duel = await step(1 / 60);
+    await p.evaluate(() => window.testLoop.renderImpact());
+    if (i === 40) await shot("blowback");
+  }
+  assert.ok(duel.units[0].down > 0 && Math.abs(duel.units[0].x - thrown) > 1.5, "D throws the target " + duel.units[0].x + " from " + thrown);
+  // The saved win below must replay exactly, so it runs in a fresh duel without calm().
+  await k.press("Escape");
+  await p.click("#quit");
+  await k.press("Enter");
   let win;
   await k.down("ArrowRight");
   for (let i = 0; i < 115; i++) {
@@ -212,7 +240,9 @@ try {
   await k.press("c");
   await p.waitForSelector("#review");
   assert.ok(await p.locator(".learned").count());
-  await p.click("#sword");
+  await k.press("2"); // no hero change between duels
+  assert.equal((await step(0)).mode, "result");
+  await p.click("#next");
   const second = await step(1.35);
   assert.equal(second.start, first.opponentStart);
   assert.equal(second.opponentStart, first.start);
@@ -233,6 +263,7 @@ try {
   const loss = await step(36);
   assert.ok(!loss.won);
   assert.equal(loss.mode, "result");
+  assert.match(await p.locator(".report header").textContent(), /SYNC \d+%/);
   await shot("loss");
   await k.press("Enter");
   await k.down("ArrowLeft");

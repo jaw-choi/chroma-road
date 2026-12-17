@@ -1022,7 +1022,8 @@ kbd {
   color: #e9f4ff;
 }
 .report > div {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11cqw, 1fr));
   gap: 0.5cqw;
   margin: 0.85cqw 0;
 }
@@ -1192,4 +1193,26 @@ select:focus-visible,
 #track:focus-visible {
   outline: 0.19cqw solid #fff1a7;
   outline-offset: 0.18cqw;
+}
+.pop.opening {
+  font-size: 2.5cqw;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.08cqw;
+  white-space: nowrap;
+}
+.pop.copied {
+  font-size: 1.75cqw;
+  animation-duration: 1.3s;
+}
+#sync {
+  margin-left: 0.6cqw;
+  color: #e3a6ff;
+  font-style: normal;
+}
+.report strong em {
+  margin-left: 0.35cqw;
+  font-size: 0.95cqw;
+  font-style: normal;
+  opacity: 0.8;
 }

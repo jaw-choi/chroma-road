@@ -1,4 +1,4 @@
-﻿import { learn, type Sample } from "./imitation.ts";
+﻿import { learn, mixOf, type Sample } from "./imitation.ts";
 import type { Duel, Tape } from "./duel.ts";
 
 export const chapters = ["각성", "잔상", "기억", "후회", "모순", "최종 · 메아리 군주"];
@@ -74,6 +74,7 @@ export function challenger(wins: Duel[]): Tape | undefined {
     for (const m of memory) if (m.hits) m.gap = Math.round(m.gap / m.hits);
     result.style = learn(samples);
     result.memory = memory;
+    result.mix = mixOf(samples);
   }
   return result;
 }

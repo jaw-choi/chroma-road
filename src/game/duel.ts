@@ -2,6 +2,9 @@
   learn,
   analyze,
   preference,
+  mixOf,
+  overlap,
+  slot,
   type Move,
   type Sample,
   type Style,
@@ -38,7 +41,11 @@ export const SWORD = {
   heavyStun: 34,
   launch: { clip: "sword_a", impact: 0.267, pending: 9, lock: 20, damage: 24 },
   heavy: { clip: "swordsman_dark_punisher", impact: 0.7, pending: 34, lock: 82, damage: 62 },
+  // D throws the target across the arena: it lands far off and stays down about as long as D recovers.
+  blow: { push: 0.8, lift: 0.9 },
 };
+// Extra damage for close hits on a target that is mid-attack (COUNTER) or turned away (BACK ATTACK).
+export const OPENING = { counter: 1.35, back: 1.25 };
 // Witch kit: same slots, but both spells strike the spot where the target stood when cast.
 export const WITCH = {
   launch: { clip: "witch_cast_b", impact: 0.667, pending: 18, lock: 24, damage: 20, range: 5.5, half: 1.05 },
@@ -118,6 +125,7 @@ export type Tape = {
   style: Style;
   ability?: number;
   memory?: ReturnType<typeof analyze>;
+  mix?: number[];
 };
 export type Shot = {
   z?:number;fall?:number;speed?:number;
@@ -129,6 +137,8 @@ export type Shot = {
   reflected: boolean;
   finisher: boolean;
 };
+// A cast meteor falls on its mark no matter what happens to the caster afterwards.
+export type Meteor = { owner: number; ticks: number; frame: Frame };
 export type Event = { type: string; x: number; n: number; owner: number };
 export type Moments = {
   units: Frame[];
@@ -139,6 +149,7 @@ export type Moments = {
   frozen: number[];
   ghosts: (Frame | null)[];
   shots: Shot[];
+  meteors: Meteor[];
   events: Event[];
   hp: number;
   enemyHP: number;
@@ -155,6 +166,7 @@ export type Moments = {
   queued: number;
   parries: number;
   combo: number;
+  sync?: number; // how closely the past self matches the recorded action mix, %
 };
 const clamp = (x: number) => Math.max(-7.5, Math.min(7.5, x));
 const neutral = (): Input => ({
@@ -306,6 +318,7 @@ export class Duel {
   frames: Frame[] = [];
   history: Moments[] = [];
   shots: Shot[] = [];
+  meteors: Meteor[] = [];
   events: Event[] = [];
   fighters: Fighter[];
   samples: Sample[] = [];
@@ -332,6 +345,15 @@ export class Duel {
   breaks = 0;
   perfects = 0;
   retreats: number[] = [];
+  copies = 0;
+  private echoMix = [0, 0, 0, 0, 0, 0, 0];
+  private copyShown: number[] = [];
+  private leap = -1;
+  private rush = false;
+  get sync() {
+    const n = this.echoMix.reduce((a, b) => a + b, 0);
+    return this.past?.mix && n >= 6 ? overlap(this.past.mix, this.echoMix) : undefined;
+  }
   get analysis() {
     return analyze(this.samples, this.retreats);
   }
@@ -396,6 +418,7 @@ export class Duel {
       hero: this.hero,
       style: learn(this.samples, this.previous),
       memory: this.analysis,
+      mix: mixOf(this.samples),
       ability: this.ability,
       start: this.start,
       opponentStart: this.opponentStart,
@@ -408,18 +431,35 @@ export class Duel {
   event(type: string, x: number, n = 0, owner = 1) {
     this.events.push({ type, x, n, owner });
   }
-  private note(owner: number, move: Move, input: Input) {
+  private note(owner: number, move: Move, input: Input, via?: Sample["via"]) {
     const a = this.fighters[owner],
       dx = this.fighters[1 - owner].f.x - a.f.x;
     a.last = move;
-    if (owner === 1)
-      this.samples.push({
-        move,
-        chain: move === "attack" ? a.chain : undefined,
-        distance: Math.abs(dx),
-        tick: this.t,
-        travel: input.move * Math.sign(dx),
-      });
+    const target = this.fighters[1 - owner];
+    const sample: Sample = {
+      move,
+      chain: move === "attack" ? a.chain : undefined,
+      distance: Math.abs(dx),
+      tick: this.t,
+      travel: input.move * Math.sign(dx),
+      via,
+      run: !!a.f.sprint,
+      juggle: target.juggled || target.down > 0,
+    };
+    if (owner === 1) this.samples.push(sample);
+    else if (slot(sample) >= 0) this.echoMix[slot(sample)]++;
+  }
+  /** How far the past self trails the recorded share of one kind of action */
+  private lag(i: number) {
+    const share = (m: number[]) => m[i] / Math.max(1, m.reduce((a, b) => a + b, 0));
+    return this.past?.mix ? share(this.past.mix) - share(this.echoMix) : 0;
+  }
+  /** The past self repeats one of my habits: announce it, at most once every 4 seconds each */
+  private copied(habit: number) {
+    if (this.t < (this.copyShown[habit] ?? 0)) return;
+    this.copyShown[habit] = this.t + 240;
+    this.copies++;
+    this.event("copy", this.fighters[0].f.x, habit, 0);
   }
   // Choose only from previously visible positions and completed input samples.
   private decide(): Input {
@@ -427,6 +467,10 @@ export class Duel {
       a = this.fighters[0],
       f = a.f,
       cmd = neutral();
+    const memory = this.past?.memory;
+    // How often the recorded player did this (0 until seen twice).
+    const habit = (i: number) =>
+      memory && memory[i].hits >= 2 ? memory[i].hits / memory[i].total : 0;
     if (this.timeCD[0] <= 0 && this.t > REWIND + 5) {
       cmd.time = this.history.at(-REWIND)!.enemyHP - this.enemyHP >= 30;
       if (cmd.time) return cmd;
@@ -442,18 +486,21 @@ export class Duel {
       const gap = Math.abs(seen.x - f.x);
       if (seen.escape)
         return { ...cmd, move: gap > 3 ? Math.sign(seen.x - f.x) : 0 };
+      // Relaunching a falling target is copied from players who juggle.
+      const relaunch = !!memory?.[9].trained && seen.y < 0.3 && a.launchCD <= 0 && gap < (a.hero ? 5 : 2.3);
+      if (relaunch) this.copied(9);
       if (a.hero)
         return {
           ...cmd,
           move: gap > 4.5 ? Math.sign(seen.x - f.x) : 0,
           hit: gap < 5 && !a.pending && a.cd <= 0,
-          launch: gap < 5 && seen.y < 0.3 && a.launchCD <= 0,
+          launch: relaunch,
         };
       return {
         ...cmd,
         move: gap > 1.8 ? Math.sign(seen.x - f.x) : 0,
         hit: gap < 2.6 && !a.pending && a.cd <= 0,
-        launch: gap < 2.3 && seen.y < 0.3 && a.launchCD <= 0,
+        launch: relaunch,
       };
     }
     const dx = seen.x - f.x,
@@ -463,8 +510,13 @@ export class Duel {
     const reach = a.hero
       ? Math.min(8.8, Math.max(3.4, s.spacing))
       : Math.min(2.13, Math.max(1.1, s.spacing));
+    // A copied jump attack: strike once high enough.
+    if (this.t <= this.leap && (f.y > 0 || a.vy > 0)) {
+      cmd.move = d > 1 ? toward : 0;
+      cmd.hit = f.y > 0.6;
+      return cmd;
+    }
     // Commit to a defence using the previous win's timing before seeing the follow-up.
-    const memory = this.past?.memory;
     const cue = this.samples
       .slice()
       .reverse()
@@ -511,6 +563,11 @@ export class Duel {
       } else return cmd;
     }
     if (this.recover >= this.t) return cmd;
+    if (memory?.[10].trained && a.bonus > 0 && d < reach + 0.6 && !a.pending && a.cd <= 0) {
+      this.copied(10);
+      cmd.hit = true;
+      return cmd;
+    }
     if (memory?.[4].trained && this.t < this.chaseUntil) {
       cmd.move = toward;
       cmd.hit = d < reach + 0.6;
@@ -553,6 +610,8 @@ export class Duel {
     }
     if (this.t >= this.think) {
       this.think = this.t + 8 + Math.floor(this.random() * 10);
+      const eager = memory?.[11].trained ? 0.8 : Math.min(0.8, 1.5 * habit(8));
+      this.rush = eager > 0 && this.random() < eager;
       const retreat = a.hero ? d < reach - 0.65 : d < 1.15;
       this.direction =
         d > reach + 0.3
@@ -573,12 +632,18 @@ export class Duel {
       if (!f.y && this.random() < 0.045 * weight("jump")) cmd.jump = true;
     }
     cmd.move = this.direction;
+    if (this.rush && this.direction === toward && d > reach + 1) {
+      cmd.sprint = true;
+      if (habit(8)) this.copied(8);
+    }
     if (!a.pending && a.cd <= 0 && this.t >= this.nextAttack && !cmd.dash) {
       const close = d < (a.hero ? 10.5 : 2.65);
       const cast =
         d < 3.9 &&
         a.skill <= 0 &&
-        this.random() < Math.min(0.85, 0.21 + 0.29 * weight("skill"));
+        (this.past!.mix
+          ? this.lag(4) > 0
+          : this.random() < Math.min(0.85, 0.21 + 0.29 * weight("skill")));
       if (cast || close) {
         if (memory?.[3].trained && this.t > this.baitUntil + 70) {
           this.baitUntil = this.t + 17;
@@ -587,6 +652,27 @@ export class Duel {
         }
         cmd.skill = cast;
         cmd.hit = !cast;
+        // Open with S, D or a jump attack while it lags furthest behind the recorded mix.
+        if (!cast) {
+          const usable = [
+            true,
+            d < (a.hero ? 5 : 2.4) && a.launchCD <= 0,
+            d < (a.hero ? 6.5 : 2.8) && a.heavyCD <= 0,
+            !f.y,
+          ];
+          const pick = usable.reduce(
+            (best, ok, i) => (ok && this.lag(i) > this.lag(best) ? i : best),
+            0,
+          );
+          if (pick) {
+            cmd.hit = false;
+            cmd.launch = pick === 1;
+            cmd.heavy = pick === 2;
+            cmd.jump = pick === 3;
+            if (cmd.jump) this.leap = this.t + 20;
+            this.copied(pick + 4);
+          }
+        }
         this.nextAttack =
           this.t +
           Math.round(
@@ -696,7 +782,7 @@ export class Duel {
     if(!this.classic && hero!==2 && (f.y>0||a.vy>0) && input.hit&&!a.usedAir&&!a.airTicks&&!a.pending&&a.cd<=0&&!a.stun&&a.window<=0&&a.back<=0&&!input.dash&&!input.parry){
       a.usedAir=true;a.airTicks=hero?7:Math.ceil(Math.max(.62,f.y)/.215)+6
       a.chain=a.buffered=a.lock=0; a.attackTotal=a.cd=a.airTicks+(hero?15:18)
-      a.launchY=Math.max(.62,f.y);f.dir=face;this.note(owner,"attack",input)
+      a.launchY=Math.max(.62,f.y);f.dir=face;this.note(owner,"attack",input,"air")
       this.event("airStart",f.x,hero,owner)
     }
     if(a.airTicks>0){
@@ -812,7 +898,7 @@ export class Duel {
       a.rooted = true;
       if (technique === "launch") a.launchCD = CD.launch;
       else a.heavyCD = CD.heavy;
-      this.note(owner, "attack", input);
+      this.note(owner, "attack", input, technique);
       f.pose = t.clip;
       f.phase = 0;
       a.pending = t.pending + (owner === 0 ? 4 : 0);
@@ -820,7 +906,14 @@ export class Duel {
       a.speed = (t.impact * FPS) / a.pending;
       a.attackTotal = a.cd = a.lock = t.pending + t.lock;
       this.event(technique === "launch" ? "launchStart" : "heavyStart", f.x, 0, owner);
-      if (a.aim && technique === "heavy") this.event("meteorStart", a.aim.x, a.aim.z, owner);
+      if (a.aim && technique === "heavy") {
+        this.meteors.push({
+          owner,
+          ticks: a.pending,
+          frame: { ...f, hit: 1, move: "heavy", aim: a.aim },
+        });
+        this.event("meteorStart", a.aim.x, a.aim.z, owner);
+      }
     }
     const special = !technique && input.skill && a.skill <= 0;
     // Reserve up to the remaining two hits, including taps made during hit stop.
@@ -911,6 +1004,8 @@ export class Duel {
     dir: number,
     shot?: Shot,
     finisher = false,
+    move?: Frame["move"],
+    ranged = !!shot,
   ) {
     const source = this.fighters[owner],
       def = this.fighters[1 - owner],
@@ -936,7 +1031,7 @@ export class Duel {
       if (!owner) this.parries++;
       this.event("parry", f.x, shot ? 1 : 0, 1 - owner);
       // Only a blow struck up close recoils: bolts, pillars and meteors leave a distant caster standing.
-      if (!shot && !source.f.aim && !source.down && !source.juggled)
+      if (!ranged && !source.down && !source.juggled)
         this.push(
           source,
           Math.sign(source.f.x - f.x) || -dir,
@@ -972,12 +1067,28 @@ export class Duel {
     }
     if (!owner) this.chaseUntil = this.t + 45;
     const boosted = source.bonus > 0;
-    const n = Math.round(base * (owner ? 1 : this.power) * (boosted ? 1.8 : 1));
+    const upright = !ranged && !def.down && !def.juggled;
+    // Swordsman D: any hit during the wind-up is a COUNTER that shoves them back;
+    // during the recovery they are armored and only take the damage.
+    const heavyStrike = def.hero === 0 && def.kind === "heavy" && def.rooted;
+    const windup = heavyStrike && def.pending > 0;
+    const armored = heavyStrike && !windup && def.lock > 0;
+    const counter = windup || (upright && (def.pending > 0 || def.airTicks > 0));
+    const back = upright && !counter && dir === f.dir;
+    const n = Math.round(
+      base *
+        (owner ? 1 : this.power) *
+        (boosted ? 1.8 : 1) *
+        (counter ? OPENING.counter : back ? OPENING.back : 1),
+    );
+    if (counter || back) this.event(counter ? "counterHit" : "backAttack", f.x, n, owner);
     source.bonus = 0;
-    const launch = finisher || !!shot?.finisher;
-    const heavy = launch || base >= 35 || boosted || !!shot?.reflected;
+    const blow = move === "heavy" && !ranged;
+    const launch = finisher || blow || !!shot?.finisher;
+    const heavy = launch || windup || base >= 35 || boosted || !!shot?.reflected;
     const lying = def.down > 0 && !def.juggled;
-    if (launch || def.juggled) {
+    if (armored) this.event("armor", f.x, 0, 1 - owner);
+    else if (launch || def.juggled) {
       // Launch or keep a juggled target in the air; a lying target is picked up only by a launch.
       def.juggled = true;
       def.down = 0;
@@ -985,12 +1096,12 @@ export class Duel {
       def.stun = f.stun = 0;
       def.rooted = false;
       def.kind = undefined;
-      const lift = Math.max(JUGGLE.minLift, JUGGLE.apex - f.y);
+      const lift = Math.max(JUGGLE.minLift, (blow ? SWORD.blow.lift : JUGGLE.apex) - f.y);
       def.vy = Math.max(launch ? -Infinity : def.vy, Math.sqrt(2 * JUGGLE.gravity * lift));
-      def.vx = dir * (launch ? JUGGLE.launchPush : JUGGLE.popPush);
+      def.vx = dir * (blow ? SWORD.blow.push : launch ? JUGGLE.launchPush : JUGGLE.popPush);
       f.pose = def.hero === 2 ? "peru_death" : "death";
       f.phase = 0;
-      if (launch) this.event("launch", f.x, 0, owner);
+      if (launch) this.event(blow ? "blowback" : "launch", f.x, dir, owner);
     } else if (!lying)
       this.push(
         def,
@@ -1019,7 +1130,7 @@ export class Duel {
         def.escape = false;
         def.stun = f.stun = 0;
         def.safe = JUGGLE.escapeInv;
-        def.vx = dir * 0.3;
+        if (!armored) def.vx = dir * 0.3;
       } else if (def.down > 0) def.down = Math.min(def.down, 8);
       this.event("escape", f.x, 0, 1 - owner);
     }
@@ -1032,7 +1143,7 @@ export class Duel {
   ) {
     const f = echo ?? this.fighters[owner].f,
       target = this.fighters[1 - owner].f;
-    if (!f.hit) return;
+    if (!f.hit || (!echo && f.move === "heavy" && f.aim)) return; // meteors land on their own
     const dx = (target.x - f.x) * f.dir,
       inRange = contains(zone(f, hero), target);
     if (f.move) {
@@ -1046,6 +1157,8 @@ export class Duel {
           dir,
           undefined,
           f.move === "launch",
+          f.move,
+          !!f.aim,
         );
     } else if(f.air==="slam"){
       this.event("slam",f.x,0,owner)
@@ -1128,7 +1241,7 @@ export class Duel {
       const enemy=this.fighters[0],seen=this.history.at(-8)?.units[1]??this.fighters[1].f
       const gap=seen.z-enemy.f.z
       if(!enemy.pending&&Math.abs(gap)>.16)ai.depth=Math.sign(gap)
-      if(Math.abs(gap)>(ai.skill?swingDepth.ultimate-.3:enemy.hero?boltDepth-.2:swingDepth.sword-.25)){ai.hit=false;ai.skill=false}
+      if(Math.abs(gap)>(ai.skill?swingDepth.ultimate-.3:enemy.hero?boltDepth-.2:swingDepth.sword-.25)){ai.hit=false;ai.skill=false;if(!enemy.hero)ai.launch=ai.heavy=false}
     }
     const advance = (i: number, cmd: Input) => {
       const a = this.fighters[i];
@@ -1174,6 +1287,12 @@ export class Duel {
       this.attack(0);
       this.attack(1);
     }
+    this.meteors = this.meteors
+      .map((m) => ({ ...m, ticks: m.ticks - 1 }))
+      .filter((m) => {
+        if (m.ticks <= 0) this.attack(m.owner, m.frame);
+        return m.ticks > 0;
+      });
     let assist: Frame | undefined;
     // The boss summons its echo partner only after losing a third of its health.
     const assistReady =
@@ -1243,6 +1362,7 @@ export class Duel {
       timeCD: this.timeCD[1],
       frozen: this.frozen.slice(),
       shots: this.shots.map((b) => ({ ...b })),
+      meteors: this.meteors,
       events: this.events,
       hp: this.hp,
       enemyHP: this.enemyHP,
@@ -1259,6 +1379,7 @@ export class Duel {
       queued: me.buffered,
       parries: this.parries,
       combo: this.combo,
+      sync: this.sync,
     };
     for (const i of [0, 1]) {
       if (this.frozen[i]) this.frozen[i]--;

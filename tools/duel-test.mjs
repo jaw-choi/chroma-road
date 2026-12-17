@@ -35,6 +35,8 @@ function fight(hero, round, prev, seed, plan, archive = []) {
       move: dist > reach ? dir : hero && dist < 3 ? -dir : 0,
       hit: true,
       time: archive.length > 0 && d.t > 150 && dist < 4,
+      launch: plan % 2 === 0 && dist < 2.3 && !enemy.down,
+      heavy: enemy.stun > 34 && dist < 2.8,
       skill: dist < 3.5 && plan % 5 !== 4,
       parry,
       jump,
@@ -85,6 +87,8 @@ assert.deepEqual(
   [4.8, 3.4],
 );
 assert.equal(LENGTH, 36 * 60);
+// The first hero stays for the whole campaign, so each hero must be able to clear it alone.
+const campaigns = [0, 1].map((hero) => {
 const wins = [];
 let prev,
   attempts = 0,
@@ -95,7 +99,7 @@ for (let r = 0; r < ROUNDS; r++) {
   let d;
   for (let plan = 0; plan < 24; plan++) {
     d = fight(
-      (r + Math.floor(plan / 12)) % 2,
+      hero,
       r,
       prev,
       91 + r + Math.floor(plan / 6),
@@ -122,13 +126,15 @@ for (let r = 0; r < ROUNDS; r++) {
   seconds += d.t / 60;
 }
 console.log(
-  `PASS ${ROUNDS} wins incl. final boss (${bossSeconds.toFixed(1)}s of ${BOSS.length / 60}s), attempts`,
+  `PASS ${hero ? "witch" : "swordsman"} ${ROUNDS} wins incl. final boss (${bossSeconds.toFixed(1)}s of ${BOSS.length / 60}s), attempts`,
   attempts,
   "parries",
   parries,
   "combat seconds",
   Math.round(seconds),
 );
+return wins;
+});
 console.log(
   "PASS adaptive paths, varied decisions, replay snapshots, melee stun, projectile return, early parry and knockback",
 );
@@ -194,9 +200,9 @@ for (const [kind, x] of [["bolt", 5], ["pillar", 5], ["meteor", 5], ["melee", 1.
   me.f.x = 0;
   foe.f.x = x;
   foe.f.parry = true;
-  if (kind === "pillar" || kind === "meteor") me.f.aim = { x, z: 0 };
+  const move = { pillar: "launch", meteor: "heavy" }[kind];
   const shot = kind === "bolt" ? { owner: 1, x, y: 1, z: 0, dir: 1, life: 9, reflected: false, finisher: false } : undefined;
-  d.contact(1, 20, 1, shot);
+  d.contact(1, 20, 1, shot, false, move, kind !== "melee");
   assert.equal(me.stun > 0 || me.vx !== 0, kind === "melee", kind + " parry recoil");
   if (shot) assert.ok(shot.reflected && shot.owner === 0, "bolt still comes back");
 }
@@ -258,18 +264,21 @@ console.log("PASS same learned timing, two outcomes: READ / BREAK");
 }
 assert.equal(tape.ability, 0);
 console.log("PASS rewind echo marks the return spot, cooldown reuse and immutable replay history");
-const raw = JSON.stringify(
-  wins.map((d) => snapshot(d, d.initialSeed, d.commands)),
-);
-const rebuilt = restore(parseSave(raw));
-for (let i = 0; i < wins.length; i++) {
-  assert.deepEqual(rebuilt[i].history, wins[i].history);
-  assert.deepEqual(rebuilt[i].record(), wins[i].record());
+let raw = "";
+for (const wins of campaigns) {
+  raw = JSON.stringify(
+    wins.map((d) => snapshot(d, d.initialSeed, d.commands)),
+  );
+  const rebuilt = restore(parseSave(raw));
+  for (let i = 0; i < wins.length; i++) {
+    assert.deepEqual(rebuilt[i].history, wins[i].history);
+    assert.deepEqual(rebuilt[i].record(), wins[i].record());
+  }
 }
 assert.throws(() => parseSave("[{}]"));
 assert.throws(() => restore([{ ...parseSave(raw)[0], hp: -1 }]));
 console.log(
-  `PASS restored all ${ROUNDS} replays frame by frame,`,
+  `PASS restored all ${ROUNDS * 2} replays frame by frame,`,
   raw.length,
   "characters",
 );
@@ -344,6 +353,40 @@ console.log(
     if (h.step(idle).events.some((e) => e.type === "smash")) impact = t;
   assert.ok(impact >= 30, "heavy has a long wind-up");
   assert.ok(h.maxEnemy - h.enemyHP >= 60, "heavy hits hard");
+  // D throws the target far away, and it is still down when the attacker is free again.
+  while (h.fighters[1].lock > 0) h.step(idle);
+  assert.ok(h.fighters[0].f.x - h.fighters[1].f.x > 5, "heavy throws the target away");
+  // D wind-up: a hit is a COUNTER that shoves the swordsman back. D recovery: damage only.
+  for (const wait of [10, 45]) {
+    const a = kit(6);
+    a.step({ ...idle, heavy: true });
+    for (let t = 1; t < wait; t++) a.step(idle);
+    const lock = a.fighters[1].lock, hp = a.hp;
+    a.events = [];
+    a.contact(0, 20, -1, undefined, true);
+    const types = a.events.map((e) => e.type);
+    if (wait === 10) {
+      assert.equal(hp - a.hp, 27);
+      assert.ok(types.includes("counterHit") && a.fighters[1].vx < 0 && a.fighters[1].lock <= 0);
+    } else {
+      assert.equal(hp - a.hp, 20);
+      assert.ok(types.includes("armor") && !types.includes("launch"));
+      assert.ok(a.fighters[1].lock === lock && !a.fighters[1].stun && !a.fighters[1].juggled && !a.fighters[1].vx);
+    }
+  }
+  // COUNTER and BACK ATTACK: close hits only.
+  for (const [type, set, ranged, dmg] of [
+    ["counterHit", (e) => (e.pending = 5), false, 27],
+    ["backAttack", (e) => (e.f.dir = 1), false, 25],
+    ["backAttack", (e) => (e.f.dir = 1), true, 20],
+  ]) {
+    const o = kit();
+    set(o.fighters[0]);
+    o.events = [];
+    o.contact(1, 20, 1, undefined, false, undefined, ranged);
+    assert.equal(o.maxEnemy - o.enemyHP, dmg);
+    assert.equal(o.events.some((e) => e.type === type), !ranged);
+  }
   // Z backstep: short hop away, short cooldown.
   const b = kit(3);
   const bx = b.fighters[1].f.x;
@@ -398,5 +441,25 @@ console.log("PASS swordsman kit: rooted launcher, air combo, sprint launch, heav
     if (d === hit) assert.ok(landed >= 38 && full - d.enemyHP >= WITCH.heavy.damage, "meteor lands late and hard");
     else assert.equal(d.enemyHP, full, "leaving the mark avoids the meteor");
   }
+}
+// The meteor lands with full damage and knockback even if the caster is knocked away or launched.
+for (const launched of [false, true]) {
+  const d = new Duel(1, 0);
+  d.fighters[0].f.x = 5;
+  d.fighters[1].f.x = 0;
+  d.fighters[0].cd = 9999;
+  d.step({ ...idle, heavy: true });
+  for (let i = 1; i < 20; i++) d.step(idle);
+  d.contact(0, 20, -1, undefined, launched);
+  const hp = d.enemyHP;
+  let landed;
+  for (let i = 20; i < 60 && !landed; i++) {
+    const m = d.step(idle);
+    if (m.events.some((e) => e.type === "meteor")) landed = m;
+  }
+  assert.ok(landed && hp - d.enemyHP >= WITCH.heavy.damage, "meteor still hits");
+  assert.ok(d.fighters[0].stun > 0 && d.fighters[0].vx > 0, "meteor knocks back");
+  for (let i = 0; i < 60; i++) d.step(idle);
+  assert.equal(d.history.flatMap((m) => m.events).filter((e) => e.type === "meteor").length, 1);
 }
 console.log("PASS witch kit: ranged ice pillar, bolt follow-up, dodgeable meteor");

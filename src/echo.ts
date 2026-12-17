@@ -7,7 +7,7 @@
   type SavedWin,
 } from "./game/checkpoint";
 import { chapter, chapters, chapterTips, challenger } from "./game/campaign";
-import { describe, habits } from "./game/imitation";
+import { copies, describe, habits } from "./game/imitation";
 import {
   Duel,
   powers,
@@ -210,7 +210,7 @@ function title() {
  <div class="roles">${portraits.map((src, i) => `<button class="role"><img src="${src}"><span><b>${names[i]}</b>${i ? "원거리 · 빙결" : "연속 베기 · 화염"}</span><kbd>${i + 1}</kbd></button>`).join("")}</div>
  <button class="launch" id="start">${records.length ? "새 여정 시작" : "첫 결투 시작"}　 <small>ENTER</small> <strong>→</strong></button>
  ${records.length ? `<button id="resume">${records.length === ROUNDS ? "엔딩과 기록 보기" : "이어하기"}　·　${records.length}전 승리　 <kbd>C</kbd></button>` : ""}</div>
- <div class="footer">${ROUNDS}번의 결투　 /　 마지막은 최종 보스 메아리 군주　 /　 결투당 최대 36초</div>`,
+ <div class="footer">${ROUNDS}번의 결투　 /　 마지막은 최종 보스 메아리 군주　 /　 결투당 최대 36초　 /　 고른 영웅으로 끝까지 싸웁니다</div>`,
   );
   document
     .querySelectorAll<HTMLElement>(".role")
@@ -247,7 +247,7 @@ function pause() {
   panel(
     "pause",
     `<div class="caption">TIME SUSPENDED</div><h2>시간 정지</h2>
- <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>X를 세 번 누르면 3타째에 상대가 떠오릅니다(에어본). 떠 있거나 쓰러진 상대도 맞습니다. 연속으로 많이 맞으면 깜빡이며 일어나고 잠시 무적입니다.<br>맞은 쪽은 경직 동안 움직일 수 없습니다.<br>C로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 백스텝으로 피한 뒤 다음 공격 피해가 80% 증가합니다.<br>A · ${powers[0]}　${details[0]}　·　쿨타임 ${CD.time / FPS}초${loop.past ? "　/　상대도 되감기를 씁니다" : ""}</p>
+ <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>X를 세 번 누르면 3타째에 상대가 떠오릅니다(에어본). 떠 있거나 쓰러진 상대도 맞습니다. 연속으로 많이 맞으면 깜빡이며 일어나고 잠시 무적입니다.<br>맞은 쪽은 경직 동안 움직일 수 없습니다.<br>C로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 백스텝으로 피한 뒤 다음 공격 피해가 80% 증가합니다.<br>가까이에서 공격 중인 상대를 치면 COUNTER(+35%), 등을 보인 상대를 치면 BACK ATTACK(+25%)입니다.<br>A · ${powers[0]}　${details[0]}　·　쿨타임 ${CD.time / FPS}초${loop.past ? "　/　상대도 되감기를 씁니다" : ""}</p>
  <p>← → ↑ ↓ 이동　·　← → 두 번 달리기　·　Space 점프　·　X 공격(공중: 내려 공격)　·　Z 백스텝　·　C 패링　·　S 띄우기　·　D 강공격　·　F 필살기　(마녀는 S 얼음 기둥 · D 운석)</p>
  <div class="row"><button id="quit">처음으로</button><button id="retry">재도전</button><button class="gold" id="continue">계속하기　Esc</button></div>`,
   );
@@ -464,7 +464,7 @@ function begin(round: number) {
 function buildHUD() {
   const right = loop.start > 0;
   hud.innerHTML = `<canvas id="ranges" width="1920" height="1080"></canvas><div class="duelBar live ${right ? "right" : ""}"><strong>나　/　${names[loop.hero]}</strong><span id="health"></span><div class="bar"><i></i><div id="hp"></div></div></div>
- <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.boss ? "최종 보스　/　메아리 군주" : loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><i></i><div id="enemyHP"></div></div></div>
+ <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.boss ? "최종 보스　/　메아리 군주" : loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"} <em id="sync"></em></strong><span id="enemyHealth"></span><div class="bar"><i></i><div id="enemyHP"></div></div></div>
  <div class="wave"><em>${chapters[chapter(loop.round)]}　 ·　 ${loop.round + 1} / ${ROUNDS}</em><span id="timer"></span></div>
  <div class="tip" id="tip"></div><div id="flash"></div><div id="combo"></div>
  <div class="skills"><div class="walk"><kbd>←→↑↓</kbd> 이동　<kbd>Space</kbd> 점프</div>
@@ -487,6 +487,15 @@ function buildHUD() {
   drawTimeline();
 }
 let painted = 0;
+/** The strongest habits a past self took over, with the recorded rate */
+const rate = (r: { hits: number; total: number }) => Math.round((100 * r.hits) / Math.max(1, r.total));
+const learnt = (tape: NonNullable<Duel["past"]>) =>
+  (tape.memory ?? [])
+    .filter((r) => r.trained)
+    .sort((a, b) => rate(b) - rate(a))
+    .slice(0, 3)
+    .map((r) => `${r.name} ${rate(r)}%`)
+    .join("　·　");
 const span = () => (mode === "replay" ? Math.max(1, loop.t - 1) : loop.length);
 const clockText = (t: number) => (t / FPS).toFixed(2) + "초";
 
@@ -531,6 +540,7 @@ function mark(
 }
 
 function display(m: Moments, t: number) {
+  $("sync").textContent = m.sync === undefined ? "" : `SYNC ${m.sync}%`;
   $("combo").textContent = m.combo >= 3 ? m.combo + " HIT" : "";
   $("parry").classList.toggle("goldText", m.units[1].parry);
   $("health").textContent = m.hp + " / " + loop.maxHp;
@@ -595,14 +605,14 @@ function display(m: Moments, t: number) {
           ? "← → ↑ ↓ 이동, ← → 두 번 달리기　·　X 세 번: 3타째에 상대가 떠오릅니다"
           : t < 420
             ? loop.hero === 0
-              ? "S 띄우기 → 떠 있는 상대에게 X 연타로 공중 콤보　·　D 강공격은 느리지만 강합니다"
+              ? "S 띄우기 → 떠 있는 상대에게 X 연타로 공중 콤보　·　D 강공격은 상대를 멀리 날립니다"
               : "S 얼음 기둥으로 띄우고 X로 이어 맞히기　·　D 운석은 느리지만 강합니다"
             : t < 620
               ? "맞기 직전 C로 패링, Z로 백스텝. 맞는 동안에는 움직일 수 없습니다."
               : "바닥의 청록색은 내 공격 범위, 붉은색은 상대 범위　·　↑ ↓로 비켜서면 피합니다"
-        : t < 175
-          ? `${loop.start > 0 ? "오른쪽" : "왼쪽"}에서 시작　·　상대가 익힌 습관　·　${describe(loop.past.style)}`
-          : t < 340
+        : t < 300
+          ? `상대가 익힌 습관　·　${learnt(loop.past) || describe(loop.past.style)}`
+          : t < 420
             ? "공격이 닿기 직전 C로 패링하세요"
             : "";
   if (!m.bonus && loop.past && t < 130)
@@ -714,7 +724,7 @@ function drawRanges(m: Moments) {
     ctx.restore();
   }
   m.units.forEach((f, i) => {
-    if (f.down || (!f.wind && !f.hit) || f.air === "dive") return;
+    if (f.down || (!f.wind && !f.hit) || f.air === "dive" || (f.move === "heavy" && f.aim)) return;
     const hero = i ? loop.hero : loop.enemyHero;
     const box = zone(f, hero);
     const ranged =
@@ -727,6 +737,8 @@ function drawRanges(m: Moments) {
       !!f.hit || f.wind <= 4,
     );
   });
+  for (const b of m.meteors)
+    outline(zone(b.frame, 1), b.owner ? "#59fff1" : "#ff6269", b.ticks <= 4);
   if (m.assist && loop.partner)
     if (loop.partner.hero === 1 && !m.assist.ultimate && !m.assist.move)
       trajectory(m.assist, 1, "#e8a4ff");
@@ -999,6 +1011,30 @@ function effects(m: Moments) {
         fx.spawn("level_up", pos(x, 1.2), 3);
         sound(660, 0.35, 1320);
         break;
+      case "copy":
+        pop(x, 3.6, "COPY · " + habits[n], "#e3a6ff").classList.add("copied");
+        sound(540, 0.2, 810, 0.035, "sine");
+        break;
+      case "counterHit":
+      case "backAttack": {
+        const y = (m.units[1 - owner]?.y ?? 0) + 1,
+          color = !mine ? "#ff5a4a" : type === "counterHit" ? "#ffb52e" : "#c79bff";
+        pop(x, y + 2.35, type === "counterHit" ? "COUNTER!" : "BACK ATTACK!", color).classList.add("opening");
+        fx.spawn("sparkle", pos(x, y, 0.6), 3.2, { dur: 0.3, tint: new T.Color(color).getHex() });
+        impact(x, y, 2);
+        sound(type === "counterHit" ? 980 : 760, 0.28, 1500, 0.05);
+        break;
+      }
+      case "armor":
+        pop(x, 3.3, "ARMOR", "#ffe27a");
+        fx.spawn("sparkle", pos(x, 1.1, 0.5), 2.2, { dur: 0.25, tint: 0xffd36a });
+        sound(300, 0.12, 240, 0.04, "square");
+        break;
+      case "blowback":
+        for (let i = 0; i < 3; i++)
+          fx.spawn("dust_puff", pos(x + n * i * 1.3, 0.25), 2.6 - i * 0.5, { vel: new T.Vector3(n * 5, 0.6, 0) });
+        sound(190, 0.4, 40, 0.1);
+        break;
       case "jump":
         sound(250, 0.16, 500);
         break;
@@ -1166,6 +1202,13 @@ function result() {
     final = win && loop.round === ROUNDS - 1;
   const all = [...archive, loop],
     nextFoe = win && !final ? challenger(all) : undefined;
+  // Only habits that appeared, the strongest first, with the change since the previous duel.
+  const before = archive.at(-1)?.analysis;
+  const rows = loop.analysis
+    .map((r, i) => ({ r, i, change: before && before[i].total > 2 && r.total > 2 ? rate(r) - rate(before[i]) : 0 }))
+    .filter(({ r }) => r.hits > 0)
+    .sort((a, b) => Number(b.r.trained) - Number(a.r.trained) || rate(b.r) - rate(a.r))
+    .slice(0, 10);
   const reason =
     loop.hp === 0
       ? loop.enemyHP === 0
@@ -1181,12 +1224,14 @@ function result() {
     `<div class="caption">${final ? "GAME CLEAR" : win ? "VICTORY" : "DEFEAT"}　 /　 ${String(loop.round + 1).padStart(2, "0")}</div>
  <h2>${final ? "메아리 군주를 쓰러뜨렸습니다" : win ? (loop.past ? "과거의 나를 넘어섰습니다" : "이제 자리를 바꿉니다") : reason}</h2>
  <p>${(loop.t / FPS).toFixed(2)}초　·　내 체력 ${loop.hp}　·　상대 체력 ${loop.enemyHP}　·　패링 ${loop.parries}회　·　완벽 회피 ${loop.dodges}회</p>
- <section class="report"><header>MEMORY　/　행동 분석　　<span>간파당함 ${loop.reads}　 ·　 예측 격파 ${loop.breaks}　 ·　 정밀 패링 ${loop.perfects}</span></header>
- <div>${loop.analysis.map((r) => `<button data-tick="${r.tick}" ${r.tick < 0 ? "disabled" : ""} class="${r.trained ? "learned" : ""}"><b>${r.name}</b><strong>${r.total ? Math.round((100 * r.hits) / r.total) + "%" : "—"}</strong><i style="--w:${r.total ? (100 * r.hits) / r.total : 0}%"></i><small>${r.hits} / ${r.total}　${r.trained ? "습득" : r.tick >= 0 ? "▶" : "관찰 중"}</small></button>`).join("")}</div>
- <footer>행동을 누르면 해당 장면을 재생합니다　·　금색은 ${win ? "학습한" : "발견한"} 습관입니다</footer></section>
+ <section class="report"><header>MEMORY　/　행동 분석　　<span>${loop.sync === undefined ? "" : `SYNC ${loop.sync}%　 ·　 따라 함 ${loop.copies}　 ·　 `}간파당함 ${loop.reads}　 ·　 예측 격파 ${loop.breaks}　 ·　 정밀 패링 ${loop.perfects}</span></header>
+ <div>${rows
+   .map(({ r, i, change }) => `<button data-tick="${r.tick}" class="${r.trained ? "learned" : ""}"><b>${r.name}</b><strong>${rate(r)}%${change ? `<em>${change > 0 ? "▲" : "▼"}${Math.abs(change)}</em>` : ""}</strong><i style="--w:${rate(r)}%"></i><small>${r.hits} / ${r.total}　${r.trained ? (copies(i) ? "따라 함" : "읽힘") : "▶"}</small></button>`)
+   .join("") || "이번 결투에서는 드러난 습관이 없습니다"}</div>
+ <footer>${win ? (nextFoe ? `다음 상대는 습관 ${nextFoe.memory!.filter((r) => r.trained).length}개를 익혔습니다　·　` : "") : ""}금색은 상대가 읽거나 따라 할 만큼 굳은 습관　·　▲▼는 직전 결투와의 차이　·　누르면 장면 재생</footer></section>
  <p>${final ? `${ROUNDS}번의 승리, ${all.reduce((n, d) => n + d.losses, 0)}번의 패배. 과거의 나는 더 이상 앞을 막지 않습니다.<br>정밀 패링 ${all.reduce((n, d) => n + d.perfects, 0)}회　·　예측 격파 ${all.reduce((n, d) => n + d.breaks, 0)}회　·　모든 승리 기록을 다시 볼 수 있습니다.` : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 상대 · ${names[nextFoe!.hero]} / ${describe(nextFoe!.style)}<br>${chapterTips[chapter(loop.round + 1)]}　 /　 상대 공격력 +${Math.round((loop.round + 1) * 1.1)}%` : loop.past ? "같은 상대도 내 움직임에 따라 다르게 싸웁니다. 패링 후 반격을 노려보세요." : "X 세 번으로 띄우고 떠 있는 동안 X로 이어 치세요. S로 다시 띄울 수 있습니다."}</p>
  <div class="row"><button id="review">▷ 결투 다시 보기</button>${win && !final ? `<button id="redo">기록 다시 쓰기</button>` : ""}</div>
- ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="next">${chapters[chapter(loop.round + 1)]}　 ·　 ${regions[Math.min(2, Math.floor((loop.round + 1) / 4))]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="sword">1　검사${loop.hero ? "" : "　Enter"}</button><button class="gold" id="mage">2　마녀${loop.hero ? "　Enter" : ""}</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
+ ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="next">${chapters[chapter(loop.round + 1)]}　 ·　 ${regions[Math.min(2, Math.floor((loop.round + 1) / 4))]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="next">다음 결투　·　${names[loop.hero]}　Enter</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
  <button id="back">처음으로</button>${!fixture && saveMessage ? `<span class="saved">${saveMessage}</span>` : ""}`,
   );
   overlay
@@ -1206,16 +1251,14 @@ function result() {
     );
   if (win && !final) $("redo").onclick = () => begin(loop.round);
   $("back").onclick = title;
-  if (win && !final) {
-    $("sword").onclick = () => next(0);
-    $("mage").onclick = () => next(1);
-  }
+  if (win && !final) $("next").onclick = next;
   if (!win) $("again").onclick = () => begin(loop.round);
 }
-function next(i: number) {
+// The hero picked for the first duel stays until the final boss.
+function next() {
   if (!loop.won || loop.round >= ROUNDS - 1) return;
   archive.push(loop);
-  hero = i;
+  hero = loop.hero;
   begin(loop.round + 1);
 }
 function seek(t: number) {
@@ -1371,9 +1414,9 @@ window.addEventListener("keydown", (e) => {
     if (e.code === "Enter") {
       e.preventDefault();
       if (e.target instanceof HTMLButtonElement) e.target.click();
-      else if (loop.won) next(loop.hero);
+      else if (loop.won) next();
       else begin(loop.round);
-    } else if (i >= 0) next(i);
+    }
   } else if (mode === "fight") {
     if (FIGHT_KEYS.includes(e.code)) {
       taps.set(
