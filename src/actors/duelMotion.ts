@@ -5,7 +5,7 @@ const tau = Math.PI * 2;
 const { clamp, lerp } = MathUtils;
 const ease = (x: number) => x * x * (3 - 2 * x);
 const attack =
-  /^(sword_[abc]|witch_cast_[ab]|witch_holy_blaze|witch_dark_punisher|swordsman_holy_blaze)$/;
+  /^(sword_[abc]|swing_basic|witch_cast_[ab]|witch_holy_blaze|witch_dark_punisher|swordsman_holy_blaze)$/;
 
 // Run and strike poses are a pure function of the recorded frame. The mixer
 // skips unchanged tracks, so restore its base pose before every sample/seek.
@@ -67,7 +67,11 @@ export class DuelMotion {
               ? 0.55
               : f.pose === "sword_c"
                 ? 0.97
-                : 0.76) *
+                : f.move === "launch"
+                  ? 0.34 // hold the blade overhead while the target rises
+                  : f.pose === "swing_basic"
+                    ? 0.5
+                    : 0.76) *
             (1 - (1 - recovery) ** 1.6);
     if (running && !f.travelDir)
       sample(f.pose === "run" ? "idle" : "witch_idle_stand", 0);

@@ -932,7 +932,7 @@ function effects(m: Moments) {
         pop(x, 2.9, "페인트", "#ffae95");
         break;
       case "launch":
-        pulse(owner ? "3타 · 띄우기!" : "에어본 · 1초 무적");
+        pulse(owner ? "띄우기!　X로 공중 콤보" : "에어본 · 공중에 떴습니다");
         sound(215, 0.3, 900, 0.055);
         break;
       case "land":
@@ -993,13 +993,24 @@ function effects(m: Moments) {
         if (!reduced.matches)
           fx.spawn("dust_puff", pos(x, 0.3), 1.6, { tint: mine ? 0xffe9a0 : 0xff6a5c });
         break;
-      case "uppercut":
-        fx.spawn("swordsman_slash_wide", pos(x, 1.4, 0.2), 2.6, {
-          dur: 0.2,
-          tint: mine ? 0xa8fff6 : 0xff5252,
+      case "uppercut": {
+        // The blade rises with the target: sparks climb from the ground and the dust kicks up.
+        const tint = mine ? 0xa8fff6 : 0xff5252;
+        fx.spawn("swordsman_slash_wide", pos(x, 1.2, 0.2), 3.4, {
+          dur: 0.28,
+          tint,
+          vel: new T.Vector3(0, 4, 0),
         });
+        fx.spawn("sparkle", pos(x, 0.5, 0.3), 2.4, {
+          dur: 0.34,
+          tint,
+          vel: new T.Vector3(0, 7, 0),
+        });
+        fx.spawn("dust_puff", pos(x, 0.2), 2.2);
+        impact(x, 1.2, 1);
         sound(mine ? 520 : 360, 0.18, 1200, 0.04, "sawtooth");
         break;
+      }
       case "smash":
         fx.spawn("swordsman_slash_wide", pos(x, 0.9, 0.2), 4.2, {
           dur: 0.32,

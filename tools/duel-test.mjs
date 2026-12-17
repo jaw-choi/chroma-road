@@ -146,7 +146,7 @@ for (const hero of [0, 1]) {
     hits,
     hero
       ? ["witch_cast_a", "witch_cast_b", "witch_holy_blaze"]
-      : ["sword_a", "sword_b", "sword_c"],
+      : ["swing_basic", "sword_b", "sword_c"],
   );
   // The third hit launches: the target is airborne but still hittable (juggle).
   assert.ok(d.fighters[0].juggled);

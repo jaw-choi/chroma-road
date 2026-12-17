@@ -36,7 +36,7 @@ export const CD = {
 export const SWORD = {
   hitstun: 30, // a struck fighter cannot act for this many ticks
   heavyStun: 34,
-  launch: { clip: "melee_hook", impact: 0.267, pending: 9, lock: 20, damage: 24 },
+  launch: { clip: "sword_a", impact: 0.267, pending: 9, lock: 20, damage: 24 },
   heavy: { clip: "swordsman_dark_punisher", impact: 0.7, pending: 34, lock: 82, damage: 62 },
 };
 export const BACK = { ticks: 12, speed: 0.17, inv: 6 };
@@ -55,7 +55,7 @@ export const JUGGLE = {
 export const DOWN = FPS;
 const strikes = [
   [
-    { clip: "sword_a", impact: 0.267 },
+    { clip: "swing_basic", impact: 0.333 },
     { clip: "sword_b", impact: 0.3 },
     { clip: "sword_c", impact: 0.633 },
   ],
