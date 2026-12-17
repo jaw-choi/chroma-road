@@ -85,9 +85,12 @@ try {
   assert.ok(!up.units[0].escape);
   await shot("air");
   // S relaunches the falling target (sword stays rooted), then X follows up.
+  // Basic attacks root the swordsman, so the walk only starts once recovery ends.
   await k.down("ArrowRight");
-  await step(8 / 60);
+  let near = await step(2 / 60);
+  for (let i = 0; i < 40 && near.units[0].x - near.units[1].x > 2.4; i++) near = await step(2 / 60);
   await k.up("ArrowRight");
+  assert.ok(near.units[0].x - near.units[1].x <= 2.4, "walk in after the finisher");
   await k.press("s");
   const lifted = await step(20 / 60);
   assert.ok(lifted.enemyHP < up.enemyHP, "S hits the juggled target " + JSON.stringify([up.enemyHP, lifted.enemyHP, up.units, lifted.units]));
@@ -120,7 +123,7 @@ try {
   await k.down("ArrowLeft");
   const run = await step(0.3);
   await k.up("ArrowLeft");
-  assert.ok(run.units[1].sprint, "double-tap ← runs");
+  assert.ok(run.units[1].sprint, "double-tap ← runs " + JSON.stringify(run.units[1]) + JSON.stringify(run.cooldown));
   assert.ok(walkX - run.units[1].x > 0.098 * 18 * 1.4, "running is faster than walking");
   await step(0.2);
   await k.press("Space");

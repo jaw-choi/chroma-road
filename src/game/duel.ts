@@ -763,7 +763,8 @@ export class Duel {
     // Double-tapped ← / → keeps a run going while the key is held.
     f.sprint=!!(input.sprint&&input.move&&!a.pending&&a.lock<=0&&!a.rooted)
     if (a.rooted && a.lock <= 0) a.rooted = false;
-    const speed=(a.rooted?0:a.pending?.062:f.sprint?SPRINT_SPEED:.098)/Math.max(1,Math.hypot(input.move,dz))
+    // Grounded attacks (windup and recovery) root the attacker; air attacks keep their drift.
+    const speed=(a.rooted||(a.lock>0&&!f.y)?0:f.sprint?SPRINT_SPEED:.098)/Math.max(1,Math.hypot(input.move,dz))
     f.x=clamp(f.x+input.move*speed);f.z=boundZ(f.z+dz*speed)
 
     if (a.lock <= 0) f.dir = input.move || face;
