@@ -1,12 +1,16 @@
 // AI 과정 기록 MD 만들기: 대화 원본(jsonl)을 시간순으로 읽어 프롬프트·AI 답변·도구 사용 요약을 남기고 개인정보를 가린다.
-// 실행: npm run ailog  (docs/ai_log_raw/*.jsonl → submit/AI_과정_기록.md)
+// 실행: npm run ailog
+//   docs/ai_log_raw/*.jsonl → docs/ai_log_raw/AI_과정_기록_전체본.md (로컬 보관)
+//   docs/AI_과정_기록.md(핵심 프롬프트 정리본) → submit/AI_과정_기록.md (제출)
 // 원본에는 개인정보가 있으므로 원본은 커밋·제출하지 않고, 이 스크립트의 결과만 제출한다.
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
 
 const RAW = "docs/ai_log_raw";
-const OUT = "submit/AI_과정_기록.md";
+const OUT = `${RAW}/AI_과정_기록_전체본.md`;
+const CURATED = "docs/AI_과정_기록.md";
+const SUBMIT = "submit/AI_과정_기록.md";
 
 /** 가릴 것: 이메일, 전화번호, 계정 이름, 사용자 폴더 경로. 계정 이름은 git 설정에서 읽어 목록에 넣는다 */
 const git = (k) => {
@@ -80,7 +84,14 @@ for (const f of files) {
       if (r) rows.push(r);
       continue;
     }
-    const o = JSON.parse(line);
+    let o = JSON.parse(line);
+    // AI가 작업하는 동안 보낸 프롬프트는 첨부(queued_command)로 남는다
+    if (o.type === "attachment" && o.attachment?.type === "queued_command" && !o.isSidechain) {
+      const prompt = o.attachment.prompt;
+      const text = typeof prompt === "string" ? prompt : (prompt ?? []).map((c) => c.text ?? "").join("");
+      if (text.startsWith("<task-notification")) continue;
+      o = { uuid: o.uuid, timestamp: o.timestamp, type: "user", message: { content: text } };
+    }
     if ((o.type !== "user" && o.type !== "assistant") || o.isSidechain || seen.has(o.uuid)) continue;
     seen.add(o.uuid);
     rows.push(o);
@@ -163,8 +174,6 @@ const head = `# AI 과정 기록 — ECHO DUEL (초기 기획: 크로마 로드)
 
 넷마블네오 2026 인턴십 AI 활용 테스트. 작업 시작부터 끝까지 AI와 나눈 대화를 시간순으로 정리했습니다.
 
-${readFileSync("docs/AI_기록_요약.md", "utf8")}
-
 ## 사용한 AI 도구
 
 | 도구 | 용도 |
@@ -190,3 +199,14 @@ mkdirSync("submit", { recursive: true });
 writeFileSync(OUT, head + out.join("\n"));
 const leaks = (head + out.join("\n")).match(/[\w.+-]+@[\w-]+\.[\w.]+/g);
 console.log(`${OUT} 작성: 프롬프트 ${stats.prompts}, 답변 ${stats.answers}, 도구 ${Object.values(stats.tools).reduce((a, b) => a + b, 0)}${leaks ? ` — 이메일 남음: ${leaks.length}` : ""}`);
+// 제출본의 인용은 대화 원본에 있는 문장이어야 한다(… 로 줄인 부분은 조각마다 확인).
+const curated = readFileSync(CURATED, "utf8");
+const squash = (t) => t.replace(/[>\s]+/g, "");
+const source = squash(out.filter((b) => b.startsWith("### 🧑")).join("\n"));
+const missing = curated.split("\n").filter((l) => l.startsWith("> ")).flatMap((l) => l.slice(2).split("…")).map(squash).filter((q) => q && !source.includes(q));
+if (missing.length || mask(curated) !== curated) {
+  console.error("✗ 제출본 확인 필요:", missing.length ? "원본에 없는 인용 " + missing.join(" | ") : "가려야 할 내용이 있음");
+  process.exit(1);
+}
+writeFileSync(SUBMIT, curated);
+console.log(`${SUBMIT} 작성: 인용 원문 일치, 마스킹 대상 없음`);
