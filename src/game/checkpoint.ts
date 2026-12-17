@@ -75,7 +75,7 @@ export function parseSave(raw: string): SavedWin[] {
     records.some(
       (r) =>
         !r ||
-        ![0, 1].includes(r.hero) ||
+        r.hero !== 0 ||
         (r.version !== undefined && r.version !== 2&&r.version!==3) ||
         !Number.isInteger(r.ability) ||
         (!powers[r.ability] && !(r.version === undefined && r.ability === 3)) ||

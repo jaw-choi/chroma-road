@@ -135,15 +135,15 @@ try {
   assert.equal((await step(0.2)).units[1].y, 0);
   await k.press("Escape");
   await p.click("#quit");
-  await k.press("2");
   await k.press("Enter");
-  assert.deepEqual((await step(0)).visibleGear, ["weapon_staff"]);
   let win;
-  for (let i = 0; i < 45; i++) {
+  await k.down("ArrowRight");
+  for (let i = 0; i < 115; i++) {
     await k.press("x");
     win = await step(0.3);
     if (win.mode !== "fight") break;
   }
+  await k.up("ArrowRight");
   assert.equal(win.mode, "rewind");
 
   await step(2);
@@ -174,7 +174,7 @@ try {
   await k.press("c");
   await p.waitForSelector("#review");
   assert.ok(await p.locator(".learned").count());
-  await p.click("#sword");
+  await p.click("#next");
   const second = await step(1.35);
   assert.equal(second.start, first.opponentStart);
   assert.equal(second.opponentStart, first.start);

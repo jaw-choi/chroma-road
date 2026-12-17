@@ -95,7 +95,7 @@ for (let r = 0; r < ROUNDS; r++) {
   let d;
   for (let plan = 0; plan < 24; plan++) {
     d = fight(
-      (r + Math.floor(plan / 12)) % 2,
+      0,
       r,
       prev,
       91 + r + Math.floor(plan / 6),
