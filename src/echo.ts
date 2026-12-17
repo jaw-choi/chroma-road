@@ -12,6 +12,7 @@ import {
   Duel,
   powers,
   REWIND,
+  WITCH,
   details,
   CD,
   zone,
@@ -31,11 +32,14 @@ import { Effects } from "./fx/effects";
 import { loadSideMap } from "./world/sideMap";
 import { ARENA as B } from "./data/balance";
 import knight from "@pack/Icons/Thumbnail_character/소드맨_0.webp";
+import witch from "@pack/Icons/Thumbnail_character/위치_0.webp";
 import city from "@pack/Maps/evermore_side/map_evermore_side.glb?url";
 import sands from "@pack/Maps/sands_side/map_sands_side.glb?url";
 import forest from "@pack/Maps/witch_side/map_witch_side.glb?url";
 import u0 from "@pack/Characters/nino_swordsman/nino_swordsman.glb?url";
 import m0 from "@pack/Characters/nino_swordsman/nino_swordsman_anims.json";
+import u1 from "@pack/Characters/nino_witch/nino_witch.glb?url";
+import m1 from "@pack/Characters/nino_witch/nino_witch_anims.json";
 import u2 from "@pack/Characters/imagen_peru/imagen_peru.glb?url";
 import m2 from "@pack/Characters/imagen_peru/imagen_peru_anims.json";
 
@@ -44,8 +48,9 @@ const overlay = $("overlay"),
   hud = $("hud"),
   labels = $("labels"),
   controls = $("controls");
-// Fighter ids used by the simulation: 0 swordsman (player and every echo), 2 Dodonyang (first opponent).
-const meta: Record<number, typeof m0 | typeof m2> = { 0: m0, 2: m2 };
+const meta = [m0, m1, m2];
+const urls = [u0, u1, u2];
+const names = ["검사", "마녀", "도도냥"];
 const regions = ["에버모어 성길", "시머링 샌즈", "마녀의 숲"];
 
 const scene = new T.Scene(),
@@ -64,7 +69,7 @@ sun.position.set(5, 9, 6);
 scene.add(new T.HemisphereLight(0xfffaff, 0xa79ba4, 2), sun);
 const fx = new Effects(scene);
 let maps: T.Group[] = [],
-  models: Record<number, Character> = {};
+  models: Character[] = [];
 let region = 0,
   ground = 6,
   center = 9;
@@ -144,6 +149,7 @@ type Mode =
 
 const defeats = Array(ROUNDS).fill(0);
 let mode: Mode = "loading",
+  hero = 0,
   loop: Duel,
   frame = 0,
   acc = 0;
@@ -151,7 +157,8 @@ let speed = 1,
   paused = false,
   archive: Duel[] = [],
   lastBattle: Duel;
-const keys = new Set<string>();
+const keys = new Set<string>(),
+  portraits = [knight, witch];
 function buttons() {
   controls.innerHTML = `<button id="mute">${muted ? "소리 끔" : "소리 켬"}　M</button>${mode === "fight" ? '<button id="stop">Ⅱ　Esc</button>' : ""}`;
   $("mute").onclick = () => {
@@ -196,24 +203,39 @@ function title() {
     }
   panel(
     "home",
-    `<div class="stars"></div><div class="banner">✧　 MIRROR ARENA　 /　 01</div><div class="art">${dial()}<div class="portraits"><img src="${knight}"><img src="${knight}"></div></div>
+    `<div class="stars"></div><div class="banner">✧　 MIRROR ARENA　 /　 01</div><div class="art">${dial()}<div class="portraits"></div></div>
  <div class="intro"><div class="overline">과거의 나와 벌이는 1 대 1 결투</div>
  <h1>ECHO<br><em>DUEL</em></h1>
  <p>내가 즐겨 쓰는 연계를 다음 상대가 배웁니다.<br>과거의 나를 넘어, 모든 기억이 합쳐진 메아리 군주를 쓰러뜨리세요.</p>
+ <div class="roles">${portraits.map((src, i) => `<button class="role"><img src="${src}"><span><b>${names[i]}</b>${i ? "원거리 · 빙결" : "연속 베기 · 화염"}</span><kbd>${i + 1}</kbd></button>`).join("")}</div>
  <button class="launch" id="start">${records.length ? "새 여정 시작" : "첫 결투 시작"}　 <small>ENTER</small> <strong>→</strong></button>
  ${records.length ? `<button id="resume">${records.length === ROUNDS ? "엔딩과 기록 보기" : "이어하기"}　·　${records.length}전 승리　 <kbd>C</kbd></button>` : ""}</div>
  <div class="footer">${ROUNDS}번의 결투　 /　 마지막은 최종 보스 메아리 군주　 /　 결투당 최대 36초</div>`,
   );
-  $("start").onclick = start;
+  document
+    .querySelectorAll<HTMLElement>(".role")
+    .forEach((el, i) => (el.onclick = () => select(i)));
+  select(hero);
+  $("start").onclick = () => start(hero);
   if ($("resume")) $("resume").onclick = resume;
 }
-function start() {
+function select(i: number) {
+  hero = i;
+  document
+    .querySelectorAll(".role")
+    .forEach((el, n) => el.classList.toggle("chosen", n === i));
+  document.querySelector(".portraits")!.innerHTML = [0, 1]
+    .map(() => `<img src="${portraits[i]}">`)
+    .join("");
+}
+function start(i: number) {
   if (records.length && !$("start").dataset.confirm) {
     $("start").dataset.confirm = "yes";
     $("start").textContent = "첫 승리 시 기존 저장 교체 · 다시 눌러 시작";
     return;
   }
   unlock();
+  hero = i;
   begin(0);
 }
 function pause() {
@@ -225,8 +247,8 @@ function pause() {
   panel(
     "pause",
     `<div class="caption">TIME SUSPENDED</div><h2>시간 정지</h2>
- <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>X를 세 번 누르면 3타째에 상대가 떠오릅니다(에어본). 떠 있거나 쓰러진 상대도 맞습니다. 연속으로 많이 맞으면 깜빡이며 일어나고 잠시 무적입니다.<br>맞은 쪽은 경직 동안 움직일 수 없습니다.<br>C로 패링하면 공격자가 경직되고 탄환은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 백스텝으로 피한 뒤 다음 공격 피해가 80% 증가합니다.<br>A · ${powers[0]}　${details[0]}　·　쿨타임 ${CD.time / FPS}초${loop.past ? "　/　상대도 되감기를 씁니다" : ""}</p>
- <p>← → ↑ ↓ 이동　·　← → 두 번 달리기　·　Space 점프　·　X 공격(공중: 내려 공격)　·　Z 백스텝　·　C 패링　·　S 띄우기　·　D 강공격　·　F 필살기</p>
+ <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>X를 세 번 누르면 3타째에 상대가 떠오릅니다(에어본). 떠 있거나 쓰러진 상대도 맞습니다. 연속으로 많이 맞으면 깜빡이며 일어나고 잠시 무적입니다.<br>맞은 쪽은 경직 동안 움직일 수 없습니다.<br>C로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 백스텝으로 피한 뒤 다음 공격 피해가 80% 증가합니다.<br>A · ${powers[0]}　${details[0]}　·　쿨타임 ${CD.time / FPS}초${loop.past ? "　/　상대도 되감기를 씁니다" : ""}</p>
+ <p>← → ↑ ↓ 이동　·　← → 두 번 달리기　·　Space 점프　·　X 공격(공중: 내려 공격)　·　Z 백스텝　·　C 패링　·　S 띄우기　·　D 강공격　·　F 필살기　(마녀는 S 얼음 기둥 · D 운석)</p>
  <div class="row"><button id="quit">처음으로</button><button id="retry">재도전</button><button class="gold" id="continue">계속하기　Esc</button></div>`,
   );
   $("continue").onclick = pause;
@@ -386,6 +408,7 @@ function resume() {
     const wins = restore(records);
     loop = wins.pop()!;
     archive = wins;
+    hero = loop.hero;
     for (const d of [...wins, loop]) defeats[d.round] = d.losses;
     frame = loop.t - 1;
     setScene();
@@ -399,7 +422,7 @@ function resume() {
 function begin(round: number) {
   seed = Math.floor(Math.random() * 4294967296);
   commands = [];
-  loop = createDuel(archive, 0, 0, defeats[round], seed);
+  loop = createDuel(archive, hero, 0, defeats[round], seed);
   frame = 0;
   panel("fight");
   setScene();
@@ -408,8 +431,8 @@ function begin(round: number) {
 }
 function buildHUD() {
   const right = loop.start > 0;
-  hud.innerHTML = `<canvas id="ranges" width="1920" height="1080"></canvas><div class="duelBar live ${right ? "right" : ""}"><strong>나</strong><span id="health"></span><div class="bar"><i></i><div id="hp"></div></div></div>
- <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.boss ? "최종 보스　/　메아리 군주" : loop.past ? "과거의 나" : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><i></i><div id="enemyHP"></div></div></div>
+  hud.innerHTML = `<canvas id="ranges" width="1920" height="1080"></canvas><div class="duelBar live ${right ? "right" : ""}"><strong>나　/　${names[loop.hero]}</strong><span id="health"></span><div class="bar"><i></i><div id="hp"></div></div></div>
+ <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.boss ? "최종 보스　/　메아리 군주" : loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><i></i><div id="enemyHP"></div></div></div>
  <div class="wave"><em>${chapters[chapter(loop.round)]}　 ·　 ${loop.round + 1} / ${ROUNDS}</em><span id="timer"></span></div>
  <div class="tip" id="tip"></div><div id="flash"></div><div id="combo"></div>
  <div class="skills"><div class="walk"><kbd>←→↑↓</kbd> 이동　<kbd>Space</kbd> 점프</div>
@@ -417,8 +440,8 @@ function buildHUD() {
    ["X", "공격", "attack"],
    ["Z", "백스텝", "dash"],
    ["C", "패링", "parry"],
-   ["S", "띄우기", "launch"],
-   ["D", "강공격", "heavy"],
+   ["S", loop.hero ? "얼음 기둥" : "띄우기", "launch"],
+   ["D", loop.hero ? "운석" : "강공격", "heavy"],
    ["F", "필살기", "skill"],
    ["A", powers[loop.ability], "time"],
  ]
@@ -539,7 +562,9 @@ function display(m: Moments, t: number) {
         ? t < 220
           ? "← → ↑ ↓ 이동, ← → 두 번 달리기　·　X 세 번: 3타째에 상대가 떠오릅니다"
           : t < 420
-            ? "S 띄우기 → 떠 있는 상대에게 X 연타로 공중 콤보　·　D 강공격은 느리지만 강합니다"
+            ? loop.hero === 0
+              ? "S 띄우기 → 떠 있는 상대에게 X 연타로 공중 콤보　·　D 강공격은 느리지만 강합니다"
+              : "S 얼음 기둥으로 띄우고 X로 이어 맞히기　·　D 운석은 느리지만 강합니다"
             : t < 620
               ? "맞기 직전 C로 패링, Z로 백스텝. 맞는 동안에는 움직일 수 없습니다."
               : "바닥의 청록색은 내 공격 범위, 붉은색은 상대 범위　·　↑ ↓로 비켜서면 피합니다"
@@ -661,7 +686,7 @@ function drawRanges(m: Moments) {
     const hero = i ? loop.hero : loop.enemyHero;
     const box = zone(f, hero);
     const ranged =
-      (hero === 1 && !f.ultimate) ||
+      (hero === 1 && !f.ultimate && !f.move) ||
       (hero === 2 && (m.units[1].x - f.x) * f.dir >= 2.3);
     if (ranged) return trajectory(f, hero, i ? "#79fff2" : "#ff9599");
     outline(
@@ -671,7 +696,7 @@ function drawRanges(m: Moments) {
     );
   });
   if (m.assist && loop.partner)
-    if (loop.partner.hero === 1 && !m.assist.ultimate)
+    if (loop.partner.hero === 1 && !m.assist.ultimate && !m.assist.move)
       trajectory(m.assist, 1, "#e8a4ff");
     else
       outline(zone(m.assist, loop.partner.hero), "#e8a4ff", m.assist.wind < 6);
@@ -838,7 +863,7 @@ function effects(m: Moments) {
     const mine = owner === 1;
     const hitTarget = type === "damage" || type === "hurt";
     eventDepth =
-      type === "splash" ? n : (m.units[hitTarget ? 1 - owner : owner]?.z ?? 0);
+      type === "splash" || type === "pillar" || type.startsWith("meteor") ? n : (m.units[hitTarget ? 1 - owner : owner]?.z ?? 0);
     switch (type) {
       case "airStart":
         sound(n ? 520 : 300, 0.14, n ? 900 : 140, 0.03);
@@ -919,7 +944,7 @@ function effects(m: Moments) {
         pulse(
           mine
             ? n
-              ? "패링  ·  탄환 반사"
+              ? "패링  ·  마법탄 반사"
               : "패링  ·  반격 기회"
             : "상대 패링!",
         );
@@ -981,6 +1006,37 @@ function effects(m: Moments) {
         sound(mine ? 520 : 360, 0.18, 1200, 0.04, "sawtooth");
         break;
       }
+      case "pillar": {
+        // Ice erupts under the marked spot and carries the target up.
+        const tint = mine ? 0xffffff : 0xff6a6a;
+        fx.spawn("witch_ice_burst", pos(x, 0.9, 0.3), 3.2, { tint });
+        fx.spawn("witch_ice_burst", pos(x, 0.5, 0.2), 2.4, {
+          dur: 0.34,
+          tint,
+          vel: new T.Vector3(0, 5, 0),
+        });
+        impact(x, 1, 1);
+        sound(mine ? 900 : 620, 0.24, 1700, 0.04, "triangle");
+        break;
+      }
+      case "meteorStart": {
+        // Falls for exactly the wind-up, landing on the hit tick.
+        const fall = (WITCH.heavy.pending + (mine ? 0 : 4)) / FPS,
+          height = 6.5;
+        fx.spawn("witch_meteor", pos(x, height + 0.8, 0.3), 2.8, {
+          dur: fall,
+          tint: mine ? 0xffffff : 0xff7a7a,
+          vel: new T.Vector3(0, -height / fall, 0),
+        });
+        sound(mine ? 620 : 480, 0.6, 120, 0.04, "sawtooth");
+        break;
+      }
+      case "meteor":
+        fx.spawn("witch_fire_burst", pos(x, 1, 0.3), 5, { tint: mine ? 0xffffff : 0xff7a7a });
+        fx.spawn("dust_puff", pos(x, 0.2), 3.6);
+        impact(x, 0.8, 2);
+        sound(64, 0.6, 28, 0.13);
+        break;
       case "smash":
         fx.spawn("swordsman_slash_wide", pos(x, 0.9, 0.2), 4.2, {
           dur: 0.32,
@@ -1096,9 +1152,9 @@ function result() {
  <section class="report"><header>MEMORY　/　행동 분석　　<span>간파당함 ${loop.reads}　 ·　 예측 격파 ${loop.breaks}　 ·　 정밀 패링 ${loop.perfects}</span></header>
  <div>${loop.analysis.map((r) => `<button data-tick="${r.tick}" ${r.tick < 0 ? "disabled" : ""} class="${r.trained ? "learned" : ""}"><b>${r.name}</b><strong>${r.total ? Math.round((100 * r.hits) / r.total) + "%" : "—"}</strong><i style="--w:${r.total ? (100 * r.hits) / r.total : 0}%"></i><small>${r.hits} / ${r.total}　${r.trained ? "습득" : r.tick >= 0 ? "▶" : "관찰 중"}</small></button>`).join("")}</div>
  <footer>행동을 누르면 해당 장면을 재생합니다　·　금색은 ${win ? "학습한" : "발견한"} 습관입니다</footer></section>
- <p>${final ? `${ROUNDS}번의 승리, ${all.reduce((n, d) => n + d.losses, 0)}번의 패배. 과거의 나는 더 이상 앞을 막지 않습니다.<br>정밀 패링 ${all.reduce((n, d) => n + d.perfects, 0)}회　·　예측 격파 ${all.reduce((n, d) => n + d.breaks, 0)}회　·　모든 승리 기록을 다시 볼 수 있습니다.` : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 상대 · ${describe(nextFoe!.style)}<br>${chapterTips[chapter(loop.round + 1)]}　 /　 상대 공격력 +${Math.round((loop.round + 1) * 1.1)}%` : loop.past ? "같은 상대도 내 움직임에 따라 다르게 싸웁니다. 패링 후 반격을 노려보세요." : "X 세 번으로 띄우고 떠 있는 동안 X로 이어 치세요. S로 다시 띄울 수 있습니다."}</p>
+ <p>${final ? `${ROUNDS}번의 승리, ${all.reduce((n, d) => n + d.losses, 0)}번의 패배. 과거의 나는 더 이상 앞을 막지 않습니다.<br>정밀 패링 ${all.reduce((n, d) => n + d.perfects, 0)}회　·　예측 격파 ${all.reduce((n, d) => n + d.breaks, 0)}회　·　모든 승리 기록을 다시 볼 수 있습니다.` : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 상대 · ${names[nextFoe!.hero]} / ${describe(nextFoe!.style)}<br>${chapterTips[chapter(loop.round + 1)]}　 /　 상대 공격력 +${Math.round((loop.round + 1) * 1.1)}%` : loop.past ? "같은 상대도 내 움직임에 따라 다르게 싸웁니다. 패링 후 반격을 노려보세요." : "X 세 번으로 띄우고 떠 있는 동안 X로 이어 치세요. S로 다시 띄울 수 있습니다."}</p>
  <div class="row"><button id="review">▷ 결투 다시 보기</button>${win && !final ? `<button id="redo">기록 다시 쓰기</button>` : ""}</div>
- ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="next">${chapters[chapter(loop.round + 1)]}　 ·　 ${regions[Math.min(2, Math.floor((loop.round + 1) / 4))]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="next">다음 결투　Enter</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
+ ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="next">${chapters[chapter(loop.round + 1)]}　 ·　 ${regions[Math.min(2, Math.floor((loop.round + 1) / 4))]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="sword">1　검사${loop.hero ? "" : "　Enter"}</button><button class="gold" id="mage">2　마녀${loop.hero ? "　Enter" : ""}</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
  <button id="back">처음으로</button>${!fixture && saveMessage ? `<span class="saved">${saveMessage}</span>` : ""}`,
   );
   overlay
@@ -1118,12 +1174,16 @@ function result() {
     );
   if (win && !final) $("redo").onclick = () => begin(loop.round);
   $("back").onclick = title;
-  if (win && !final) $("next").onclick = next;
+  if (win && !final) {
+    $("sword").onclick = () => next(0);
+    $("mage").onclick = () => next(1);
+  }
   if (!win) $("again").onclick = () => begin(loop.round);
 }
-function next() {
+function next(i: number) {
   if (!loop.won || loop.round >= ROUNDS - 1) return;
   archive.push(loop);
+  hero = i;
   begin(loop.round + 1);
 }
 function seek(t: number) {
@@ -1254,12 +1314,14 @@ window.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLSelectElement && e.code !== "Escape") return;
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(e.code))
     e.preventDefault();
+  const i = e.key === "1" ? 0 : e.key === "2" ? 1 : -1;
   if (e.code === "KeyM") $("mute")?.click();
   else if (mode === "home") {
     if (e.code === "KeyC" && records.length) resume();
+    else if (i >= 0) select(i);
     else if (e.code === "Enter") {
       e.preventDefault();
-      start();
+      start(hero);
     }
   } else if (mode === "replay") {
     if (e.code === "Escape") endReview();
@@ -1277,9 +1339,9 @@ window.addEventListener("keydown", (e) => {
     if (e.code === "Enter") {
       e.preventDefault();
       if (e.target instanceof HTMLButtonElement) e.target.click();
-      else if (loop.won) next();
+      else if (loop.won) next(loop.hero);
       else begin(loop.round);
-    }
+    } else if (i >= 0) next(i);
   } else if (mode === "fight") {
     if (FIGHT_KEYS.includes(e.code)) {
       taps.set(
@@ -1381,14 +1443,13 @@ function advance(dt: number, draw = true) {
   if (draw && loop.history[frame]) paint(loop.history[frame], frame);
 }
 async function boot() {
-  let knightModel: Character, dodoModel: Character;
-  [maps, knightModel, dodoModel] = await Promise.all([
+  [maps, models] = await Promise.all([
     Promise.all([city, sands, forest].map(loadSideMap)),
-    Character.load(u0, m0.default_weapons),
-    Character.load(u2, m2.default_weapons),
+    Promise.all(
+      urls.map((url, i) => Character.load(url, meta[i].default_weapons)),
+    ),
     fx.load(),
   ]);
-  models = { 0: knightModel, 2: dodoModel };
   scene.add(...maps);
   title();
   if (testing) {

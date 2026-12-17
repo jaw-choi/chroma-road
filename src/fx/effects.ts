@@ -2,6 +2,8 @@
 import slashWide from "@pack/VFX/swordsman_slash_wide.png?url";
 import blaze from "@pack/VFX/swordsman_holy_blaze.png?url";
 import ice from "@pack/VFX/witch_ice_burst.png?url";
+import meteor from "@pack/VFX/witch_meteor.png?url";
+import fireBurst from "@pack/VFX/witch_fire_burst.png?url";
 import * as THREE from "three";
 import sheets from "@pack/VFX/vfx_sheets.json";
 import fxEvents from "@pack/VFX/fx_events.json";
@@ -19,6 +21,7 @@ import witchMagicBurst from "@pack/VFX/witch_magic_burst.png?url";
 const SHEET_URL = {
   swordsman_parry: parry,
   swordsman_slash_wide: slashWide, swordsman_holy_blaze: blaze, witch_ice_burst: ice,
+  witch_meteor: meteor, witch_fire_burst: fireBurst,
   hit_spark: hitSpark,
   dust_puff: dustPuff,
   jump_ring: jumpRing,

@@ -7,7 +7,7 @@
   parseSave,
 } from "../src/game/checkpoint.ts";
 import { challenger } from "../src/game/campaign.ts";
-import { Duel, LENGTH, limits, ROUNDS, BOSS, CD, REWIND } from "../src/game/duel.ts";
+import { Duel, LENGTH, limits, ROUNDS, BOSS, CD, REWIND, WITCH } from "../src/game/duel.ts";
 import assert from "node:assert/strict";
 const idle = { move: 0, hit: false, skill: false, dash: false, jump: false };
 function fight(hero, round, prev, seed, plan, archive = []) {
@@ -95,7 +95,7 @@ for (let r = 0; r < ROUNDS; r++) {
   let d;
   for (let plan = 0; plan < 24; plan++) {
     d = fight(
-      0,
+      (r + Math.floor(plan / 12)) % 2,
       r,
       prev,
       91 + r + Math.floor(plan / 6),
@@ -350,3 +350,39 @@ console.log(
   assert.ok(e.launch && e.heavy && e.depth === -1);
 }
 console.log("PASS swordsman kit: rooted launcher, air combo, sprint launch, heavy wind-up, backstep, hitstun, encoding");
+// Witch kit: ice pillar and meteor strike the spot marked at cast time.
+{
+  const kit = (x) => {
+    const d = new Duel(1, 0);
+    d.fighters[0].f.x = x;
+    d.fighters[1].f.x = 0;
+    d.fighters[0].cd = d.fighters[0].parryCD = 9999;
+    return d;
+  };
+  const s = kit(5);
+  let m = s.step({ ...idle, launch: true, move: 1 });
+  assert.equal(m.units[1].move, "launch");
+  const spot = m.units[1].aim.x;
+  for (let i = 0; i < WITCH.launch.pending + 1; i++) m = s.step({ ...idle, move: 1 });
+  assert.equal(m.units[1].x, s.history[0].units[1].x, "rooted while casting");
+  assert.ok(Math.abs(spot - 5) < 0.2 && s.fighters[0].juggled, "pillar launches from range");
+  // Bolts keep the launched target in the air.
+  const hp = s.enemyHP;
+  for (let i = 0; i < 75; i++) s.step({ ...idle, hit: i > 12 });
+  assert.ok(s.enemyHP < hp, "bolt follow-up connects");
+  // Meteor: slow and strong, but a target that leaves the mark is safe.
+  const hit = kit(5), miss = kit(5);
+  for (const d of [hit, miss]) {
+    const full = d.enemyHP;
+    d.step({ ...idle, heavy: true });
+    let landed = 0;
+    for (let i = 1; i < 60; i++) {
+      if (d === miss && i === 10) d.fighters[0].f.x = 1.5;
+      d.step(idle);
+      if (!landed && d.enemyHP < full) landed = i;
+    }
+    if (d === hit) assert.ok(landed >= 38 && full - d.enemyHP >= WITCH.heavy.damage, "meteor lands late and hard");
+    else assert.equal(d.enemyHP, full, "leaving the mark avoids the meteor");
+  }
+}
+console.log("PASS witch kit: ranged ice pillar, bolt follow-up, dodgeable meteor");

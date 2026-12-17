@@ -135,6 +135,44 @@ try {
   assert.equal((await step(0.2)).units[1].y, 0);
   await k.press("Escape");
   await p.click("#quit");
+  // Witch: staff only, S raises an ice pillar from range, D drops a meteor on the mark.
+  await k.press("2");
+  await k.press("Enter");
+  assert.deepEqual((await step(0)).visibleGear, ["weapon_staff"]);
+  await step(0.1);
+  await k.down("ArrowRight");
+  let mage = await step(2 / 60);
+  for (let i = 0; i < 60 && mage.units[0].x - mage.units[1].x > 4.8; i++) mage = await step(2 / 60);
+  await k.up("ArrowRight");
+  await p.evaluate(() => window.testLoop.calm());
+  for (let i = 0; i < 30 && mage.units[1].stun > 0; i++) mage = await step(2 / 60);
+  const before = mage.enemyHP;
+  await k.press("s");
+  await step(16 / 60);
+  for (let i = 0; i < 6; i++) {
+    mage = await step(1 / 60);
+    await p.evaluate(() => window.testLoop.renderImpact());
+    if (i === 4) await shot("pillar");
+  }
+  assert.ok(mage.units[0].down > 0 && mage.enemyHP < before, "ice pillar launches");
+  await step(2.2);
+  await p.evaluate(() => window.testLoop.calm());
+  await k.press("d");
+  for (let i = 0; i < 25; i++) {
+    if (i === 14) await shot("meteor_fall");
+    mage = await step(1 / 60);
+    await p.evaluate(() => window.testLoop.renderImpact());
+  }
+  assert.equal(mage.units[1].move, "heavy");
+  await shot("meteor_mark");
+  for (let i = 0; i < 20; i++) {
+    mage = await step(1 / 60);
+    await p.evaluate(() => window.testLoop.renderImpact());
+    if (i === 17) await shot("meteor");
+  }
+  await k.press("Escape");
+  await p.click("#quit");
+  await k.press("1");
   await k.press("Enter");
   let win;
   await k.down("ArrowRight");
@@ -174,7 +212,7 @@ try {
   await k.press("c");
   await p.waitForSelector("#review");
   assert.ok(await p.locator(".learned").count());
-  await p.click("#next");
+  await p.click("#sword");
   const second = await step(1.35);
   assert.equal(second.start, first.opponentStart);
   assert.equal(second.opponentStart, first.start);

@@ -435,6 +435,53 @@ kbd {
   filter: brightness(0) invert(88%) sepia(47%) saturate(1803%)
     hue-rotate(116deg);
 }
+.roles {
+  display: flex;
+  gap: 0.8cqw;
+}
+.role {
+  display: flex;
+  align-items: center;
+  position: relative;
+  overflow: hidden;
+  background: #122039;
+  border-color: #45566a;
+  width: 16.9cqw;
+  height: 5.5cqw;
+  padding: 0 0 0 5cqw;
+  text-align: left;
+  font-size: 0.87cqw;
+  color: #b0c7d5;
+}
+.role img {
+  position: absolute;
+  top: 0.15cqw;
+  left: -1.6cqw;
+  width: 8cqw;
+  height: 10.2cqw;
+  object-fit: cover;
+  object-position: top;
+}
+.role b {
+  font-size: 1.3cqw;
+  margin: 0 0 0.33cqw;
+}
+.role kbd {
+  position: absolute;
+  right: 0.65cqw;
+  top: 0.6cqw;
+  font-size: 0.77cqw;
+  padding: 0.16cqw 0.36cqw;
+}
+.chosen {
+  background: #11383f;
+  border-color: #68eadc;
+  box-shadow: inset 0 0 1cqw #62ffe626;
+}
+.chosen b,
+.chosen kbd {
+  color: #85fff3;
+}
 .launch {
   margin-top: 1.1cqw;
   background: #7df2e2;
@@ -630,6 +677,9 @@ kbd {
   color: #8dffed;
 }
 
+.role b {
+  display: block;
+}
 .alarm {
   background: #5c111bdd;
   border-color: #ff704e;

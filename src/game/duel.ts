@@ -39,6 +39,13 @@ export const SWORD = {
   launch: { clip: "sword_a", impact: 0.267, pending: 9, lock: 20, damage: 24 },
   heavy: { clip: "swordsman_dark_punisher", impact: 0.7, pending: 34, lock: 82, damage: 62 },
 };
+// Witch kit: same slots, but both spells strike the spot where the target stood when cast.
+export const WITCH = {
+  launch: { clip: "witch_cast_b", impact: 0.667, pending: 18, lock: 24, damage: 20, range: 5.5, half: 1.05 },
+  heavy: { clip: "witch_dark_punisher", impact: 0.7, pending: 42, lock: 84, damage: 58, range: 7.5, half: 1.6 },
+};
+// Ranged hits stun for less time, so bolts alone cannot lock a target down from afar.
+export const BOLT = { hitstun: 14, damage: 12 };
 export const BACK = { ticks: 12, speed: 0.17, inv: 6 };
 export const JUGGLE = {
   apex: 1.0, // launches and juggle hits lift the target to about this height, within ground reach
@@ -81,6 +88,7 @@ export type Input = {
 export type Frame = {
   z:number; yaw?:number; air?:"slam"|"dive"; sprint?: boolean;
   move?: "launch" | "heavy";
+  aim?: { x: number; z: number }; // witch S / D: marked spot
   escape?: boolean;
   x: number;
   y: number;
@@ -171,6 +179,7 @@ class Fighter {
   safe = 0;
   rooted = false;
   kind?: "launch" | "heavy";
+  aim?: { x: number; z: number };
   cd = 0;
   skill = 0;
   dash = 0;
@@ -226,6 +235,17 @@ export type Zone = {z?:number;half?:number; left: number; right: number; low: nu
 export const CHEST = 0.92;
 export function zone(f: Frame, hero: number): Zone {
   if(f.air==="slam")return {left:f.x-slamReach,right:f.x+slamReach,low:0,high:2.25,z:f.z,half:slamDepth};
+  if (f.move && f.aim) {
+    const { half } = WITCH[f.move];
+    return {
+      left: f.aim.x - half,
+      right: f.aim.x + half,
+      low: 0,
+      high: CHEST + 1.4,
+      z: f.aim.z,
+      half,
+    };
+  }
   if (f.move) {
     const reach = f.move === "launch" ? 2.9 : 3.2;
     return {
@@ -419,8 +439,15 @@ export class Duel {
     // A downed or airborne target is open to follow-ups until it escapes.
     if (seen.down > 0) {
       const gap = Math.abs(seen.x - f.x);
-      if (seen.escape || a.hero)
+      if (seen.escape)
         return { ...cmd, move: gap > 3 ? Math.sign(seen.x - f.x) : 0 };
+      if (a.hero)
+        return {
+          ...cmd,
+          move: gap > 4.5 ? Math.sign(seen.x - f.x) : 0,
+          hit: gap < 5 && !a.pending && a.cd <= 0,
+          launch: gap < 5 && seen.y < 0.3 && a.launchCD <= 0,
+        };
       return {
         ...cmd,
         move: gap > 1.8 ? Math.sign(seen.x - f.x) : 0,
@@ -578,7 +605,7 @@ export class Duel {
       other = this.fighters[1 - owner].f;
     const f = {
       ...a.f,
-      travelDir: 0,sprint:false,yaw:undefined as number|undefined,air:undefined as Frame["air"],move:undefined as Frame["move"],escape:false,
+      travelDir: 0,sprint:false,yaw:undefined as number|undefined,air:undefined as Frame["air"],move:undefined as Frame["move"],aim:undefined as Frame["aim"],escape:false,
       hit: 0 as 0 | 1 | 2,
       guard: false,
       dash: false,
@@ -759,9 +786,9 @@ export class Duel {
     f.x=clamp(f.x+input.move*speed);f.z=boundZ(f.z+dz*speed)
 
     if (a.lock <= 0) f.dir = input.move || face;
-    // S launcher and D heavy (swordsman): cancel basic-attack recovery, usable while running, rooted while active.
+    // S launcher and D heavy: cancel basic-attack recovery, usable while running, rooted while active.
     const technique =
-      hero === 0 && !f.y && a.pending <= 0 && !a.rooted
+      !f.y && a.pending <= 0 && !a.rooted
         ? input.launch && a.launchCD <= 0
           ? "launch"
           : input.heavy && a.heavyCD <= 0
@@ -769,8 +796,15 @@ export class Duel {
             : undefined
         : undefined;
     if (technique) {
-      const t = SWORD[technique];
+      const t = (hero ? WITCH : SWORD)[technique];
       f.dir = face;
+      if (hero) {
+        const { range } = WITCH[technique];
+        a.aim = {
+          x: clamp(f.x + Math.max(-range, Math.min(range, other.x - f.x))),
+          z: other.z,
+        };
+      } else a.aim = undefined;
       a.chain = a.buffered = 0;
       a.special = false;
       a.kind = technique;
@@ -785,6 +819,7 @@ export class Duel {
       a.speed = (t.impact * FPS) / a.pending;
       a.attackTotal = a.cd = a.lock = t.pending + t.lock;
       this.event(technique === "launch" ? "launchStart" : "heavyStart", f.x, 0, owner);
+      if (a.aim && technique === "heavy") this.event("meteorStart", a.aim.x, a.aim.z, owner);
     }
     const special = !technique && input.skill && a.skill <= 0;
     // Reserve up to the remaining two hits, including taps made during hit stop.
@@ -822,7 +857,10 @@ export class Duel {
     }
     f.chain = a.chain;
     f.ultimate = a.special && a.pending > 0;
-    if (a.rooted && a.kind && a.lock > 0) f.move = a.kind;
+    if (a.rooted && a.kind && a.lock > 0) {
+      f.move = a.kind;
+      f.aim = a.aim;
+    }
     if (a.lock > 0) {
       f.phase += a.speed / FPS;
       f.recovery = a.pending
@@ -956,7 +994,7 @@ export class Duel {
         def,
         dir,
         heavy ? 0.31 : shot ? 0.085 : 0.045,
-        heavy ? SWORD.heavyStun : SWORD.hitstun,
+        heavy ? SWORD.heavyStun : shot ? BOLT.hitstun : SWORD.hitstun,
       );
     def.flash = f.flash = heavy ? 9 : 6;
     if (owner) {
@@ -996,11 +1034,12 @@ export class Duel {
       inRange = contains(zone(f, hero), target);
     if (f.move) {
       const dir = Math.sign(target.x - f.x) || f.dir;
-      this.event(f.move === "launch" ? "uppercut" : "smash", f.x + f.dir, 0, owner);
+      if (f.aim) this.event(f.move === "launch" ? "pillar" : "meteor", f.aim.x, f.aim.z, owner);
+      else this.event(f.move === "launch" ? "uppercut" : "smash", f.x + f.dir, 0, owner);
       if (inRange)
         this.contact(
           owner,
-          SWORD[f.move].damage,
+          (f.aim ? WITCH : SWORD)[f.move].damage,
           dir,
           undefined,
           f.move === "launch",
@@ -1169,7 +1208,7 @@ export class Duel {
       )
         return this.contact(
           b.owner,
-          b.fall?26:b.finisher ? 27 : b.reflected ? 23 : 15,
+          b.fall?26:b.finisher ? 27 : b.reflected ? 23 : BOLT.damage,
           b.dir,
           b,
         );
