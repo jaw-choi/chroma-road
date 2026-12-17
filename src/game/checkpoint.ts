@@ -1,4 +1,4 @@
-﻿import { Duel, powers, LENGTH, ROUNDS, type Input } from "./duel.ts";
+﻿import { Duel, powers, BOSS, ROUNDS, type Input } from "./duel.ts";
 import { challenger, chapter } from "./campaign.ts";
 
 // Store two bytes per tick, then replay the same seeded simulation to rebuild
@@ -85,7 +85,7 @@ export function parseSave(raw: string): SavedWin[] {
         r.seed < 0 ||
         r.seed > 4294967295 ||
         typeof r.inputs !== "string" ||
-        r.inputs.length > 4 * Math.ceil(LENGTH*(r.version===3?2:1) / 3),
+        r.inputs.length > 4 * Math.ceil(BOSS.length*(r.version===3?2:1) / 3),
     )
   )
     throw Error("Invalid archive");

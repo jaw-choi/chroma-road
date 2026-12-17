@@ -8,7 +8,16 @@
 } from "./imitation.ts";
 export const FPS = 60,
   LENGTH = 36 * FPS,
-  ROUNDS = 30;
+  ROUNDS = 12;
+// Final boss: the last duel. Longer clock, bigger health pool, three phases.
+export const BOSS = {
+  length: 90 * FPS,
+  hp: 2.4,
+  // The player also gets a larger pool so the fight lasts, not just hits harder.
+  playerHp: 1.6,
+  assistAt: 2 / 3,
+  awakenAt: 1 / 3,
+};
 export const powers = ["되감기", "잔상", "시간 정지"];
 export const details = [
   "2초 전의 위치와 체력으로 복귀",
@@ -243,7 +252,9 @@ export class Duel {
   losses = 0;
   partner?: { hero: number; strikes: Frame[] };
   private assistClock = 0;
+  private assistCalled = false;
   phaseTwo = false;
+  maxHp = 0;
   reads = 0;
   breaks = 0;
   perfects = 0;
@@ -273,16 +284,18 @@ export class Duel {
     if ((round === 0) !== !past) throw Error("Invalid duel history");
     this.hero = hero;
     this.round = round;
-    this.region = Math.floor(round / 10);
+    this.region = Math.min(2, Math.floor(round / 4));
     this.past = past;
     this.seed = seed >>> 0;
     this.previous = previous ?? (past?.hero === hero ? past.style : undefined);
     this.start = past?.opponentStart ?? -4.8;
     this.opponentStart = past?.start ?? 4.8;
     this.enemyHero = past?.hero ?? 2;
-    this.hp = limits[hero];
+    this.maxHp = this.hp = Math.round(limits[hero] * (round === ROUNDS - 1 ? BOSS.playerHp : 1));
     this.maxEnemy = this.enemyHP = Math.round(
-      limits[this.enemyHero] * (1 + round * 0.007),
+      limits[this.enemyHero] *
+        (1 + round * 0.007) *
+        (round === ROUNDS - 1 ? BOSS.hp : 1),
     );
     this.fighters = [
       new Fighter(this.enemyHero, this.opponentStart),
@@ -292,8 +305,14 @@ export class Duel {
   get power() {
     return 1 + this.round * 0.011;
   }
+  get boss() {
+    return this.round === ROUNDS - 1;
+  }
+  get length() {
+    return this.boss ? BOSS.length : LENGTH;
+  }
   get done() {
-    return this.t >= LENGTH || this.hp <= 0 || this.enemyHP <= 0;
+    return this.t >= this.length || this.hp <= 0 || this.enemyHP <= 0;
   }
   get won() {
     return this.hp > 0 && this.enemyHP <= 0;
@@ -984,7 +1003,14 @@ export class Duel {
       }
     }
     let assist: Frame | undefined;
-    if (this.partner?.strikes.length) {
+    // The boss summons its echo partner only after losing a third of its health.
+    const assistReady =
+      !this.boss || this.enemyHP <= this.maxEnemy * BOSS.assistAt;
+    if (this.boss && assistReady && !this.assistCalled) {
+      this.assistCalled = true;
+      this.event("summon", this.fighters[0].f.x, 0, 0);
+    }
+    if (this.partner?.strikes.length && assistReady) {
       const cycle = this.assistClock % 210,
         index = Math.floor(this.assistClock / 210);
       if (cycle >= 153) {
@@ -1024,7 +1050,7 @@ export class Duel {
       this.round === ROUNDS - 1 &&
       !this.phaseTwo &&
       this.enemyHP > 0 &&
-      this.enemyHP <= this.maxEnemy / 2
+      this.enemyHP <= this.maxEnemy * BOSS.awakenAt
     ) {
       this.phaseTwo = true;
       this.event("awaken", past.x, 0, 0);

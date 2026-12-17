@@ -1,17 +1,17 @@
 ﻿import { learn, type Sample } from "./imitation.ts";
 import type { Duel, Tape } from "./duel.ts";
 
-export const chapters = ["각성", "잔상", "기억", "후회", "모순", "초월"];
+export const chapters = ["각성", "잔상", "기억", "후회", "모순", "최종 · 메아리 군주"];
 export const chapter = (round: number) =>
   round === 0
     ? 0
-    : round < 6
+    : round < 3
       ? 1
-      : round < 12
+      : round < 5
         ? 2
-        : round < 18
+        : round < 7
           ? 3
-          : round < 24
+          : round < 11
             ? 4
             : 5;
 export const chapterTips = [
@@ -20,7 +20,7 @@ export const chapterTips = [
   "공격 빈도가 가장 높았던 나와 맞섭니다",
   "가장 많이 진 상대와 재회합니다 · 무패라면 직전의 나",
   "두 번째 잔상이 기록된 공격으로 협공합니다",
-  "모든 승리의 기억이 하나로 합쳐집니다",
+  "최종 보스 · 모든 승리의 기억이 합쳐진 메아리 군주. 체력 2/3에서 협공, 1/3에서 각성",
 ];
 
 export function challenger(wins: Duel[]): Tape | undefined {

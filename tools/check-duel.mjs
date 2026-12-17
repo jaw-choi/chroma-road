@@ -192,7 +192,7 @@ try {
   }
   assert.equal(end.mode, "rewind");
   assert.equal((await step(2)).mode, "victory");
-  assert.equal(await p.locator("#collection option").count(), 30);
+  assert.equal(await p.locator("#collection option").count(), 12);
   await shot("ending");
   await p.goto(url);
   await p.waitForSelector("#start");

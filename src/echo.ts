@@ -19,9 +19,7 @@ import {
   boltDepth,
   type Zone,
   FPS,
-  LENGTH,
   ROUNDS,
-  limits,
   type Moments,
   type Frame,
   type Input,
@@ -210,11 +208,11 @@ function title() {
     `<div class="stars"></div><div class="banner">✧　 MIRROR ARENA　 /　 01</div><div class="art">${dial()}<div class="portraits"></div></div>
  <div class="intro"><div class="overline">과거의 나와 벌이는 1 대 1 결투</div>
  <h1>ECHO<br><em>DUEL</em></h1>
- <p>내가 즐겨 쓰는 연계를 다음 상대가 배웁니다.<br>도도냥을 쓰러뜨린 뒤, 내 습관을 익힌 과거의 나와 맞서세요.</p>
+ <p>내가 즐겨 쓰는 연계를 다음 상대가 배웁니다.<br>과거의 나를 넘어, 모든 기억이 합쳐진 메아리 군주를 쓰러뜨리세요.</p>
  <div class="roles">${portraits.map((src, i) => `<button class="role"><img src="${src}"><span><b>${names[i]}</b>${i ? "원거리 · 빙결" : "연속 베기 · 화염"}</span><kbd>${i + 1}</kbd></button>`).join("")}</div>
  <button class="launch" id="start">${records.length ? "새 여정 시작" : "첫 결투 시작"}　 <small>ENTER</small> <strong>→</strong></button>
  ${records.length ? `<button id="resume">${records.length === ROUNDS ? "엔딩과 기록 보기" : "이어하기"}　·　${records.length}전 승리　 <kbd>C</kbd></button>` : ""}</div>
- <div class="footer">6개 장　 /　 30라운드　 /　 결투당 최대 36초</div>`,
+ <div class="footer">${ROUNDS}번의 결투　 /　 마지막은 최종 보스 메아리 군주　 /　 결투당 최대 36초</div>`,
   );
   document
     .querySelectorAll<HTMLElement>(".role")
@@ -360,9 +358,9 @@ function setScene() {
   actors = [
     actor(
       loop.enemyHero,
-      loop.past ? "#ff6864" : null,
+      loop.boss ? "#b25cff" : loop.past ? "#ff6864" : null,
       "rival",
-      loop.past ? "과거의 나" : "도도냥",
+      foeName(),
     ),
     actor(loop.hero, null, "you", "나 ▼"),
   ];
@@ -382,7 +380,11 @@ function setScene() {
     }
   }
   if (!loop.past) actors[0].c.root.scale.setScalar(1.6 / meta[2].height_m);
+  if (loop.boss) actors[0].c.root.scale.multiplyScalar(BOSS_SCALE);
 }
+const BOSS_SCALE = 1.45;
+const foeName = () =>
+  loop.boss ? "메아리 군주" : loop.past ? "과거의 나" : "도도냥";
 const saveKey = "echo-duel.v1" + (testing ? ".test" : "");
 let records: SavedWin[] = [],
   commands: number[] = [],
@@ -432,7 +434,7 @@ function begin(round: number) {
 function buildHUD() {
   const right = loop.start > 0;
   hud.innerHTML = `<canvas id="ranges" width="1920" height="1080"></canvas><div class="duelBar live ${right ? "right" : ""}"><strong>나　/　${names[loop.hero]}</strong><span id="health"></span><div class="bar"><i></i><div id="hp"></div></div></div>
- <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><i></i><div id="enemyHP"></div></div></div>
+ <div class="duelBar past ${right ? "" : "right"}"><strong>${loop.boss ? "최종 보스　/　메아리 군주" : loop.past ? "과거의 나　/　" + names[loop.enemyHero] : "도도냥　/　첫 상대"}</strong><span id="enemyHealth"></span><div class="bar"><i></i><div id="enemyHP"></div></div></div>
  <div class="wave"><em>${chapters[chapter(loop.round)]}　 ·　 ${loop.round + 1} / ${ROUNDS}</em><span id="timer"></span></div>
  <div class="tip" id="tip"></div><div id="flash"></div><div id="combo"></div>
  <div class="skills"><div class="walk"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 이동 (←→ 두 번: 달리기)　<kbd>Space</kbd> 점프</div>
@@ -453,7 +455,7 @@ function buildHUD() {
   drawTimeline();
 }
 let painted = 0;
-const span = () => (mode === "replay" ? Math.max(1, loop.t - 1) : LENGTH);
+const span = () => (mode === "replay" ? Math.max(1, loop.t - 1) : loop.length);
 const clockText = (t: number) => (t / FPS).toFixed(2) + "초";
 
 function drawTimeline() {
@@ -499,8 +501,8 @@ function mark(
 function display(m: Moments, t: number) {
   $("combo").textContent = m.combo >= 3 ? m.combo + " HIT" : "";
   $("parry").classList.toggle("goldText", m.units[1].parry);
-  $("health").textContent = m.hp + " / " + limits[loop.hero];
-  $("hp").style.width = (m.hp / limits[loop.hero]) * 100 + "%";
+  $("health").textContent = m.hp + " / " + loop.maxHp;
+  $("hp").style.width = (m.hp / loop.maxHp) * 100 + "%";
   $("enemyHealth").textContent = m.enemyHP + " / " + loop.maxEnemy;
   $("enemyHP").style.width = (m.enemyHP / loop.maxEnemy) * 100 + "%";
   for (const id of ["hp", "enemyHP"]) {
@@ -509,7 +511,7 @@ function display(m: Moments, t: number) {
     bar.style.setProperty("--life", fill.style.width);
     bar.classList.toggle("critical", parseFloat(fill.style.width) <= 25);
   }
-  const left = LENGTH - t - 1;
+  const left = loop.length - t - 1;
   $("timer").textContent =
     mode === "replay"
       ? clockText(t) + " / " + clockText(loop.t - 1)
@@ -741,7 +743,7 @@ function paint(m: Moments, t: number) {
       else em.set(!i && loop.past ? 0xff6864 : 0).multiplyScalar(0.19);
     }
     a.shadow.position.copy(pos(f.x, 0.026, z));
-    a.shadow.scale.set(0.55, 0.38, 1);
+    a.shadow.scale.set(0.55, 0.38, 1).multiplyScalar(!i && loop.boss ? BOSS_SCALE : 1);
     const overlap = Math.abs(m.units[0].x - m.units[1].x) < 1.25 && Math.abs((m.units[0].z ?? 0) - (m.units[1].z ?? 0)) < 0.9;
     place(a.tag, pos(f.x, f.y + 2.22 + (!i && overlap ? 0.58 : 0), z));
     if (!i) {
@@ -749,9 +751,7 @@ function paint(m: Moments, t: number) {
         ? "!　" + (m.wind / FPS).toFixed(1) + "s"
         : f.guard
           ? "회피"
-          : loop.past
-            ? "과거의 나"
-            : "도도냥";
+          : foeName();
       a.tag.classList.toggle("warn", !!m.wind);
     } else a.tag.textContent = f.guard ? "회피" : m.bonus ? "반격 ▼" : "나 ▼";
     if (!i && m.phaseTwo && !m.wind) a.tag.textContent = "초월 · 각성";
@@ -898,8 +898,13 @@ function effects(m: Moments) {
           tint: owner ? 0x72fff4 : 0xff818b,
         });
         break;
+      case "summon":
+        pulse("메아리 군주　·　두 번째 잔상을 불러냅니다");
+        fx.spawn("witch_magic_burst", pos(x, 1), 4, { tint: 0xd98bff });
+        sound(160, 0.6, 620);
+        break;
       case "awaken":
-        pulse("초월　·　모든 기억이 깨어납니다");
+        pulse(loop.boss ? "메아리 군주 각성　·　마지막 단계" : "초월　·　모든 기억이 깨어납니다");
         fx.spawn("witch_magic_burst", pos(x, 1), 5);
         sound(120, 0.8, 940);
         break;
@@ -1072,19 +1077,21 @@ function result() {
     loop.hp === 0
       ? loop.enemyHP === 0
         ? "동시 처치"
-        : loop.past
+        : loop.boss
+          ? "메아리 군주에게 패배했습니다"
+          : loop.past
           ? "과거의 나에게 패배했습니다"
           : "도도냥에게 패배했습니다"
       : "시간 초과";
   panel(
     final ? "victory" : "result",
-    `<div class="caption">${final ? "ALL DUELS CLEARED" : win ? "VICTORY" : "DEFEAT"}　 /　 ${String(loop.round + 1).padStart(2, "0")}</div>
- <h2>${final ? "마지막 기억을 넘어섰습니다" : win ? (loop.past ? "과거의 나를 넘어섰습니다" : "이제 자리를 바꿉니다") : reason}</h2>
+    `<div class="caption">${final ? "GAME CLEAR" : win ? "VICTORY" : "DEFEAT"}　 /　 ${String(loop.round + 1).padStart(2, "0")}</div>
+ <h2>${final ? "메아리 군주를 쓰러뜨렸습니다" : win ? (loop.past ? "과거의 나를 넘어섰습니다" : "이제 자리를 바꿉니다") : reason}</h2>
  <p>${(loop.t / FPS).toFixed(2)}초　·　내 체력 ${loop.hp}　·　상대 체력 ${loop.enemyHP}　·　패링 ${loop.parries}회　·　완벽 회피 ${loop.dodges}회</p>
  <section class="report"><header>MEMORY　/　행동 분석　　<span>간파당함 ${loop.reads}　 ·　 예측 격파 ${loop.breaks}　 ·　 정밀 패링 ${loop.perfects}</span></header>
  <div>${loop.analysis.map((r) => `<button data-tick="${r.tick}" ${r.tick < 0 ? "disabled" : ""} class="${r.trained ? "learned" : ""}"><b>${r.name}</b><strong>${r.total ? Math.round((100 * r.hits) / r.total) + "%" : "—"}</strong><i style="--w:${r.total ? (100 * r.hits) / r.total : 0}%"></i><small>${r.hits} / ${r.total}　${r.trained ? "습득" : r.tick >= 0 ? "▶" : "관찰 중"}</small></button>`).join("")}</div>
  <footer>행동을 누르면 해당 장면을 재생합니다　·　금색은 ${win ? "학습한" : "발견한"} 습관입니다</footer></section>
- <p>${final ? `서른 번의 승리, ${all.reduce((n, d) => n + d.losses, 0)}번의 패배. 과거의 나는 더 이상 앞을 막지 않습니다.<br>정밀 패링 ${all.reduce((n, d) => n + d.perfects, 0)}회　·　예측 격파 ${all.reduce((n, d) => n + d.breaks, 0)}회　·　모든 승리 기록을 다시 볼 수 있습니다.` : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 상대 · ${names[nextFoe!.hero]} / ${describe(nextFoe!.style)}<br>${chapterTips[chapter(loop.round + 1)]}　 /　 상대 공격력 +${Math.round((loop.round + 1) * 1.1)}%` : loop.past ? "같은 상대도 내 움직임에 따라 다르게 싸웁니다. 패링 후 반격을 노려보세요." : "Q를 세 번 눌러 상대를 띄우고, 무적이 풀리면 R로 필살기를 사용하세요."}</p>
+ <p>${final ? `${ROUNDS}번의 승리, ${all.reduce((n, d) => n + d.losses, 0)}번의 패배. 과거의 나는 더 이상 앞을 막지 않습니다.<br>정밀 패링 ${all.reduce((n, d) => n + d.perfects, 0)}회　·　예측 격파 ${all.reduce((n, d) => n + d.breaks, 0)}회　·　모든 승리 기록을 다시 볼 수 있습니다.` : win ? `다음엔 ${loop.opponentStart > 0 ? "오른쪽" : "왼쪽"}에서 시작합니다. 상대 · ${names[nextFoe!.hero]} / ${describe(nextFoe!.style)}<br>${chapterTips[chapter(loop.round + 1)]}　 /　 상대 공격력 +${Math.round((loop.round + 1) * 1.1)}%` : loop.past ? "같은 상대도 내 움직임에 따라 다르게 싸웁니다. 패링 후 반격을 노려보세요." : "Q를 세 번 눌러 상대를 띄우고, 무적이 풀리면 R로 필살기를 사용하세요."}</p>
  <div class="row"><button id="review">▷ 결투 다시 보기</button>${win && !final ? `<button id="redo">기록 다시 쓰기　Enter</button>` : ""}</div>
  ${final ? '<select id="collection">' + [...archive, loop].map((v, i) => `<option value="${i}">${i + 1}전　·　${regions[v.region]}　·　${(v.t / FPS).toFixed(1)}초</option>`).join("") + "</select>" : win ? `<div class="powerPick">${powers.map((v, i) => `<button data-power="${i}">${v}</button>`).join("")}</div><div id="explain"></div><div class="next">${chapters[chapter(loop.round + 1)]}　 ·　 ${regions[Math.floor((loop.round + 1) / 10)]}　 /　 ${loop.round + 2}번째 결투</div><div class="row"><button class="gold" id="sword">1　검사</button><button class="gold" id="mage">2　마녀</button></div>` : '<button class="gold" id="again">다시 도전　Enter</button>'}
  <button id="back">처음으로</button>${!fixture && saveMessage ? `<span class="saved">${saveMessage}</span>` : ""}`,

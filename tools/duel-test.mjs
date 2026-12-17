@@ -6,7 +6,7 @@
   parseSave,
 } from "../src/game/checkpoint.ts";
 import { challenger } from "../src/game/campaign.ts";
-import { Duel, LENGTH, limits } from "../src/game/duel.ts";
+import { Duel, LENGTH, limits, ROUNDS, BOSS } from "../src/game/duel.ts";
 import assert from "node:assert/strict";
 const idle = { move: 0, hit: false, skill: false, dash: false, jump: false };
 function fight(hero, round, prev, seed, plan, archive = []) {
@@ -88,8 +88,9 @@ const wins = [];
 let prev,
   attempts = 0,
   parries = 0,
-  seconds = 0;
-for (let r = 0; r < 30; r++) {
+  seconds = 0,
+  bossSeconds = 0;
+for (let r = 0; r < ROUNDS; r++) {
   let d;
   for (let plan = 0; plan < 24; plan++) {
     d = fight(
@@ -102,19 +103,25 @@ for (let r = 0; r < 30; r++) {
     );
     d.losses = plan;
     attempts++;
+    if (process.env.BOSS_DEBUG && r === ROUNDS - 1) console.log("boss plan", plan, "hp", d.hp, "boss", d.enemyHP, "/", d.maxEnemy, "t", (d.t / 60).toFixed(1), "phase2", d.phaseTwo);
     if (d.won) break;
   }
   assert.ok(d.won, "unbeaten round " + r);
   wins.push(d);
   prev = challenger(wins);
   assert.equal(prev.ability, d.ability);
-  if (r === 29) assert.ok(d.phaseTwo);
-  if (r === 18) assert.ok(d.history.some((m) => m.assist?.hit));
+  if (r === ROUNDS - 1) {
+    assert.ok(d.boss && d.phaseTwo, "boss reaches its last phase");
+    assert.equal(d.maxEnemy > limits[d.enemyHero] * 2, true);
+    assert.ok(d.events !== undefined);
+    bossSeconds = d.t / 60;
+  }
+  if (r === 8) assert.ok(d.history.some((m) => m.assist?.hit));
   parries += d.parries;
   seconds += d.t / 60;
 }
 console.log(
-  "PASS 30 wins, attempts",
+  `PASS ${ROUNDS} wins incl. final boss (${bossSeconds.toFixed(1)}s of ${BOSS.length / 60}s), attempts`,
   attempts,
   "parries",
   parries,
@@ -239,7 +246,7 @@ for (let i = 0; i < wins.length; i++) {
 assert.throws(() => parseSave("[{}]"));
 assert.throws(() => restore([{ ...parseSave(raw)[0], hp: -1 }]));
 console.log(
-  "PASS restored all 30 replays frame by frame,",
+  `PASS restored all ${ROUNDS} replays frame by frame,`,
   raw.length,
   "characters",
 );
