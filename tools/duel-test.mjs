@@ -223,13 +223,14 @@ const memory = analyze(actions);
 assert.equal(memory[0].trained, true);
 assert.equal(memory[0].gap, 23);
 for (const last of [43, 69]) {
+  // Seed 4: the opponent stays on the ground, so both outcomes start from the same position.
   const d = new Duel(0, 1, {
-    start: -1,
-    opponentStart: 1,
+    start: -2.2,
+    opponentStart: 2.2,
     hero: 0,
     style: learn([]),
     memory,
-  });
+  }, 4);
   d.fighters[0].cd = 100;
   d.fighters[0].parryCD = 33;
   for (let t = 0; t < 90; t++)
@@ -358,28 +359,67 @@ console.log(
   // D throws the target far away, and it is still down when the attacker is free again.
   while (h.fighters[1].lock > 0) h.step(idle);
   assert.ok(h.fighters[0].f.x - h.fighters[1].f.x > 5, "heavy throws the target away");
-  // D wind-up: a hit is a COUNTER that shoves the swordsman back. D recovery: damage only.
-  for (const wait of [10, 45]) {
+  // S lifts the target well above a basic finisher, and a follow-up at the top still connects.
+  const high = kit();
+  high.step({ ...idle, launch: true });
+  let top = 0;
+  for (let t = 0; t < 60; t++) top = Math.max(top, high.step(idle).units[0].y);
+  assert.ok(top > 1.45 && top < 1.7, "S launches high " + top);
+  // S is a tall box in front: it catches a jumping target at the top, and throws it higher still.
+  for (const type of ["airHit", "backAttack"]) {
+    const j = kit();
+    const foe = j.fighters[0];
+    let peak = 0, said = "";
+    if (type === "airHit") {
+      j.step({ ...idle, launch: true });
+      for (let t = 0; t < 30 && !said; t++) {
+        foe.f.y = 1.9; // the top of a jump
+        foe.vy = 0;
+        said = j.step(idle).events.find((e) => e.type === type)?.type ?? "";
+      }
+    } else {
+      foe.f.dir = 1; // a fighter normally faces the other, so turn it just before the hit
+      j.events = [];
+      j.contact(1, 24, 1, undefined, true, "launch");
+      said = j.events.find((e) => e.type === type)?.type ?? "";
+    }
+    for (let t = 0; t < 60; t++) peak = Math.max(peak, j.step(idle).units[0].y);
+    assert.equal(said, type);
+    assert.ok(peak > 1.9, "S opening lifts higher " + type + " " + peak);
+  }
+  const mash = kit();
+  mash.step({ ...idle, launch: true });
+  let hitAt = 0;
+  for (let t = 0; t < 60; t++) {
+    const n = mash.step({ ...idle, hit: true });
+    if (mash.combo === 2) { hitAt = n.units[0].y; break; }
+  }
+  assert.ok(hitAt > 1.2, "follow-up connects at the top " + hitAt);
+  // D wind-up: armored, damage only. D recovery: a hit is a COUNTER that shoves or launches the swordsman.
+  for (const [wait, launch] of [[10, true], [45, true], [45, false]]) {
     const a = kit(6);
     a.step({ ...idle, heavy: true });
     for (let t = 1; t < wait; t++) a.step(idle);
     const lock = a.fighters[1].lock, hp = a.hp;
     a.events = [];
-    a.contact(0, 20, -1, undefined, true);
+    a.contact(0, 20, -1, undefined, launch);
     const types = a.events.map((e) => e.type);
-    if (wait === 10) {
+    if (wait === 45) {
       assert.equal(hp - a.hp, 27);
+      assert.equal(a.fighters[1].juggled, launch);
+      assert.ok(launch || a.fighters[1].stun > 0);
       assert.ok(types.includes("counterHit") && a.fighters[1].vx < 0 && a.fighters[1].lock <= 0);
     } else {
       assert.equal(hp - a.hp, 20);
-      assert.ok(types.includes("armor") && !types.includes("launch"));
+      assert.ok(types.includes("armor") && !types.includes("launch") && !types.includes("counterHit"));
       assert.ok(a.fighters[1].lock === lock && !a.fighters[1].stun && !a.fighters[1].juggled && !a.fighters[1].vx);
     }
   }
   // COUNTER and BACK ATTACK: close hits only.
   for (const [type, set, ranged, dmg] of [
     ["counterHit", (e) => (e.pending = 5), false, 27],
-    ["backAttack", (e) => (e.f.dir = 1), false, 25],
+    ["backAttack", (e) => (e.f.dir = 1), false, 28],
+    ["airHit", (e) => (e.f.y = 0.8), false, 28],
     ["backAttack", (e) => (e.f.dir = 1), true, 20],
   ]) {
     const o = kit();

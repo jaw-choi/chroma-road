@@ -211,9 +211,14 @@ try {
     if (win.mode !== "fight") break;
   }
   await k.up("ArrowRight");
-  assert.equal(win.mode, "rewind");
-
+  // A large verdict comes first, then the rewind, then the result.
+  assert.equal(win.mode, "verdict");
+  assert.equal(await p.locator(".verdictBanner.win b").textContent(), "승리");
+  await p.waitForTimeout(350);
+  await shot("win");
+  assert.equal((await step(1.5)).mode, "rewind");
   await step(2);
+  assert.equal(await p.locator(".outcome.win").textContent(), "승리");
   await shot("result");
   assert.ok(await p.locator(".learned").count());
   await p.locator(".learned").first().click();
@@ -263,7 +268,12 @@ try {
   await shot("time");
   const loss = await step(36);
   assert.ok(!loss.won);
-  assert.equal(loss.mode, "result");
+  assert.equal(loss.mode, "verdict");
+  assert.equal(await p.locator(".verdictBanner.lose b").textContent(), "패배");
+  await p.waitForTimeout(350);
+  await shot("lose");
+  assert.equal((await step(1.5)).mode, "result");
+  assert.equal(await p.locator(".outcome.lose").textContent(), "패배");
   assert.match(await p.locator(".report header").textContent(), /SYNC \d+%/);
   await shot("loss");
   await k.press("Enter");
@@ -284,7 +294,9 @@ try {
       end = await step(0.3);
     }
   }
-  assert.equal(end.mode, "rewind");
+  assert.equal(end.mode, "verdict");
+  await k.press("Enter");
+  assert.equal((await step(1 / 60)).mode, "rewind");
   assert.equal((await step(2)).mode, "victory");
   assert.equal(await p.locator("#collection option").count(), 12);
   await shot("ending");
@@ -306,6 +318,7 @@ try {
   await shot("skip");
   await k.press("n");
   await step(1 / 60);
+  await step(1.5);
   assert.equal((await step(2)).mode, "victory");
   await p.evaluate(() => localStorage.clear());
   await p.goto(url);

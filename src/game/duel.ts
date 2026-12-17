@@ -40,12 +40,12 @@ export const SWORD = {
   hitstun: 30, // a struck fighter cannot act for this many ticks
   heavyStun: 34,
   launch: { clip: "sword_a", impact: 0.267, pending: 9, lock: 20, damage: 24 },
-  heavy: { clip: "swordsman_dark_punisher", impact: 0.7, pending: 34, lock: 82, damage: 62 },
+  heavy: { clip: "swordsman_dark_punisher", impact: 0.7, pending: 34, lock: 68, damage: 62 },
   // D throws the target across the arena: it lands far off and stays down about as long as D recovers.
   blow: { push: 0.8, lift: 0.9 },
 };
-// Extra damage for close hits on a target that is mid-attack (COUNTER) or turned away (BACK ATTACK).
-export const OPENING = { counter: 1.35, back: 1.25 };
+// Extra damage for close hits (and S) on a target that is mid-attack (COUNTER), jumping (AIR HIT) or turned away (BACK ATTACK).
+export const OPENING = { counter: 1.35, air: 1.4, back: 1.4 };
 // Witch kit: same slots, but both spells strike the spot where the target stood when cast.
 export const WITCH = {
   launch: { clip: "witch_cast_b", impact: 0.667, pending: 18, lock: 24, damage: 20, range: 5.5, half: 1.05 },
@@ -56,6 +56,9 @@ export const BOLT = { hitstun: 14, damage: 12 };
 export const BACK = { ticks: 12, speed: 0.17, inv: 6 };
 export const JUGGLE = {
   apex: 1.0, // launches and juggle hits lift the target to about this height, within ground reach
+  rise: 1.6, // S sends the target higher, so the launch is easy to see
+  reach: 1.0, // attacks treat a juggled target as at most this high, so follow-ups from the ground connect
+  bonus: 0.5, // extra height when the launched target was jumping or turned away
   minLift: 0.25,
   launchPush: 0.04, // mostly vertical so follow-ups stay in reach
   popPush: 0.025,
@@ -248,6 +251,8 @@ export const swingDepth={sword:1.25,finisher:1.6,peru:1.2,ultimate:2.5};
 const boundZ=(z:number)=>Math.max(-DEPTH,Math.min(DEPTH,z))
 export type Zone = {z?:number;half?:number; left: number; right: number; low: number; high: number };
 export const CHEST = 0.92;
+// S reaches well above a jump, so jumping over it does not work.
+export const launchHigh = CHEST + 3;
 export function zone(f: Frame, hero: number): Zone {
   if(f.air==="slam")return {left:f.x-slamReach,right:f.x+slamReach,low:0,high:2.25,z:f.z,half:slamDepth};
   if (f.move && f.aim) {
@@ -256,7 +261,7 @@ export function zone(f: Frame, hero: number): Zone {
       left: f.aim.x - half,
       right: f.aim.x + half,
       low: 0,
-      high: CHEST + 1.4,
+      high: f.move === "launch" ? launchHigh : CHEST + 1.4,
       z: f.aim.z,
       half,
     };
@@ -267,7 +272,7 @@ export function zone(f: Frame, hero: number): Zone {
       left: f.x - (f.dir === 1 ? 0.45 : reach),
       right: f.x + (f.dir === 1 ? reach : 0.45),
       low: 0,
-      high: CHEST + (f.move === "launch" ? 1.4 : 1.25),
+      high: f.move === "launch" ? launchHigh : CHEST + 1.25,
       z: f.z,
       half: f.move === "launch" ? 1.3 : 1.5,
     };
@@ -1079,25 +1084,27 @@ export class Duel {
     }
     if (!owner) this.chaseUntil = this.t + 45;
     const boosted = source.bonus > 0;
-    const upright = !ranged && !def.down && !def.juggled;
-    // Swordsman D: any hit during the wind-up is a COUNTER that shoves them back;
-    // during the recovery they are armored and only take the damage.
+    const upright = (!ranged || move === "launch") && !def.down && !def.juggled;
+    // Swordsman D: armored during the wind-up, only taking the damage;
+    // any hit during the recovery is a COUNTER that shoves or launches them.
     const heavyStrike = def.hero === 0 && def.kind === "heavy" && def.rooted;
-    const windup = heavyStrike && def.pending > 0;
-    const armored = heavyStrike && !windup && def.lock > 0;
-    const counter = windup || (upright && (def.pending > 0 || def.airTicks > 0));
-    const back = upright && !counter && dir === f.dir;
+    const armored = heavyStrike && def.pending > 0;
+    const exposed = heavyStrike && !armored && def.lock > 0;
+    const counter = exposed || (!armored && upright && (def.pending > 0 || def.airTicks > 0));
+    const air = upright && !armored && !counter && f.y > 0;
+    const back = upright && !counter && !air && dir === f.dir;
     const n = Math.round(
       base *
         (owner ? 1 : this.power) *
         (boosted ? 1.8 : 1) *
-        (counter ? OPENING.counter : back ? OPENING.back : 1),
+        (counter ? OPENING.counter : air ? OPENING.air : back ? OPENING.back : 1),
     );
-    if (counter || back) this.event(counter ? "counterHit" : "backAttack", f.x, n, owner);
+    if (counter || air || back) this.event(counter ? "counterHit" : air ? "airHit" : "backAttack", f.x, n, owner);
     source.bonus = 0;
     const blow = move === "heavy" && !ranged;
+    const opened = back || (upright && !armored && f.y > 0); // a jumping or turned target flies higher
     const launch = finisher || blow || !!shot?.finisher;
-    const heavy = launch || windup || base >= 35 || boosted || !!shot?.reflected;
+    const heavy = launch || exposed || base >= 35 || boosted || !!shot?.reflected;
     const lying = def.down > 0 && !def.juggled;
     if (armored) this.event("armor", f.x, 0, 1 - owner);
     else if (launch || def.juggled) {
@@ -1108,7 +1115,8 @@ export class Duel {
       def.stun = f.stun = 0;
       def.rooted = false;
       def.kind = undefined;
-      const lift = Math.max(JUGGLE.minLift, (blow ? SWORD.blow.lift : JUGGLE.apex) - f.y);
+      const top = (blow ? SWORD.blow.lift : move === "launch" ? JUGGLE.rise : JUGGLE.apex) + (opened ? JUGGLE.bonus : 0);
+      const lift = Math.max(JUGGLE.minLift, top - f.y);
       def.vy = Math.max(launch ? -Infinity : def.vy, Math.sqrt(2 * JUGGLE.gravity * lift));
       def.vx = dir * (blow ? SWORD.blow.push : launch ? JUGGLE.launchPush : JUGGLE.popPush);
       f.pose = def.hero === 2 ? "peru_death" : "death";
@@ -1147,6 +1155,10 @@ export class Duel {
     }
     return false;
   }
+  private reachY(i: number) {
+    const { f, juggled } = this.fighters[i];
+    return juggled ? Math.min(f.y, JUGGLE.reach) : f.y;
+  }
   private attack(
     owner: number,
     echo?: Frame,
@@ -1156,7 +1168,7 @@ export class Duel {
       target = this.fighters[1 - owner].f;
     if (!f.hit || (!echo && f.move === "heavy" && f.aim)) return; // meteors land on their own
     const dx = (target.x - f.x) * f.dir,
-      inRange = contains(zone(f, hero), target);
+      inRange = contains(zone(f, hero), { ...target, y: this.reachY(1 - owner) });
     if (f.move) {
       const dir = Math.sign(target.x - f.x) || f.dir;
       if (f.aim) this.event(f.move === "launch" ? "pillar" : "meteor", f.aim.x, f.aim.z, owner);
@@ -1337,7 +1349,7 @@ export class Duel {
       const foe = b.owner ? past : now;
       if (
         Math.abs(foe.z-(b.z??0))<=boltDepth&&Math.abs(foe.x - b.x) < shotWidth &&
-        Math.abs(foe.y + CHEST - b.y) < shotHeight
+        Math.abs(this.reachY(1 - b.owner) + CHEST - b.y) < shotHeight
       )
         return this.contact(
           b.owner,

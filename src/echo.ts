@@ -142,6 +142,7 @@ type Mode =
   | "home"
   | "fight"
   | "pause"
+  | "verdict"
   | "rewind"
   | "result"
   | "replay"
@@ -256,7 +257,7 @@ function pause() {
   panel(
     "pause",
     `<div class="caption">TIME SUSPENDED</div><h2>시간 정지</h2>
- <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>X를 세 번 누르면 3타째에 상대가 떠오릅니다(에어본). 떠 있거나 쓰러진 상대도 맞습니다. 머리 위 노란 게이지가 가득 차면 일어나며 잠시 무적입니다. 흰색으로 줄어드는 동안은 물러나세요.<br>맞은 쪽은 경직 동안 움직일 수 없습니다.<br>C로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 백스텝으로 피한 뒤 다음 공격 피해가 80% 증가합니다.<br>가까이에서 공격 중인 상대를 치면 COUNTER(+35%), 등을 보인 상대를 치면 BACK ATTACK(+25%)입니다.<br>A · ${powers[0]}　${details[0]}　·　쿨타임 ${CD.time / FPS}초${loop.past ? "　/　상대도 되감기를 씁니다" : ""}</p>
+ <p>36초 안에 상대 체력을 0으로 만드세요. 동시 처치와 시간 초과는 패배입니다.<br>상대가 간파를 예고하면 연계를 끊고 패링이 끝난 뒤 공격하세요. 성공하면 BREAK가 발동합니다.<br>X를 세 번 누르면 3타째에 상대가 떠오릅니다(에어본). 떠 있거나 쓰러진 상대도 맞습니다. 머리 위 노란 게이지가 가득 차면 일어나며 잠시 무적입니다. 흰색으로 줄어드는 동안은 물러나세요.<br>맞은 쪽은 경직 동안 움직일 수 없습니다.<br>C로 패링하면 공격자가 경직되고 마법탄은 반사됩니다. 세 번 연속 헛치면 방어가 무너집니다.<br>패링이나 백스텝으로 피한 뒤 다음 공격 피해가 80% 증가합니다.<br>가까이에서 공격 중인 상대를 치면 COUNTER(+35%), 점프한 상대를 치면 AIR HIT(+40%), 등을 보인 상대를 치면 BACK ATTACK(+40%)이고 더 높이 뜹니다. S는 점프한 상대에게도 닿습니다.<br>A · ${powers[0]}　${details[0]}　·　쿨타임 ${CD.time / FPS}초${loop.past ? "　/　상대도 되감기를 씁니다" : ""}</p>
  <p>← → ↑ ↓ 이동　·　← → 두 번 달리기　·　Space 점프　·　X 공격(공중: 내려 공격)　·　Z 백스텝　·　C 패링　·　S 띄우기　·　D 강공격　·　F 필살기　(마녀는 S 얼음 기둥 · D 운석)</p>
  <div class="row"><button id="quit">처음으로</button><button id="retry">재도전</button><button class="gold" id="continue">계속하기　Esc</button></div>`,
   );
@@ -1036,10 +1037,11 @@ function effects(m: Moments) {
         sound(540, 0.2, 810, 0.035, "sine");
         break;
       case "counterHit":
+      case "airHit":
       case "backAttack": {
         const y = (m.units[1 - owner]?.y ?? 0) + 1,
-          color = !mine ? "#ff5a4a" : type === "counterHit" ? "#ffb52e" : "#c79bff";
-        pop(x, y + 2.35, type === "counterHit" ? "COUNTER!" : "BACK ATTACK!", color).classList.add("opening");
+          color = !mine ? "#ff5a4a" : type === "counterHit" ? "#ffb52e" : type === "airHit" ? "#7fe3ff" : "#c79bff";
+        pop(x, y + 2.35, type === "counterHit" ? "COUNTER!" : type === "airHit" ? "AIR HIT!" : "BACK ATTACK!", color).classList.add("opening");
         fx.spawn("sparkle", pos(x, y, 0.6), 3.2, { dur: 0.3, tint: new T.Color(color).getHex() });
         impact(x, y, 2);
         sound(type === "counterHit" ? 980 : 760, 0.28, 1500, 0.05);
@@ -1217,6 +1219,19 @@ function effects(m: Moments) {
     fx.spawn("level_up", pos(signal.x, 1), 3);
   }
 }
+// Win or loss in large letters, held before the rewind (win) or the result screen (loss).
+const VERDICT = 1.4 * FPS;
+function verdict() {
+  const win = loop.won;
+  panel(
+    "verdict",
+    `<div class="verdictBanner ${win ? "win" : "lose"}"><b>${win ? "승리" : "패배"}</b><span>${win ? "VICTORY" : "DEFEAT"}</span><small>${win ? "상대를 쓰러뜨렸습니다" : loop.hp > 0 ? "시간 초과" : loop.enemyHP > 0 ? "체력이 0이 되었습니다" : "동시 처치"}</small></div>`,
+  );
+  freeze = 0;
+  labels.querySelectorAll(".pop").forEach((el) => el.remove());
+  if (win) [523, 659, 784].forEach((f) => sound(f, 0.9, f, 0.06));
+  else sound(220, 1.2, 60, 0.09);
+}
 function result() {
   const win = loop.won,
     final = win && loop.round === ROUNDS - 1;
@@ -1241,7 +1256,8 @@ function result() {
       : "시간 초과";
   panel(
     final ? "victory" : "result",
-    `<div class="caption">${final ? "GAME CLEAR" : win ? "VICTORY" : "DEFEAT"}　 /　 ${String(loop.round + 1).padStart(2, "0")}</div>
+    `<div class="outcome ${win ? "win" : "lose"}">${win ? "승리" : "패배"}</div>
+ <div class="caption">${final ? "GAME CLEAR" : win ? "VICTORY" : "DEFEAT"}　 /　 ${String(loop.round + 1).padStart(2, "0")}</div>
  <h2>${final ? "메아리 군주를 쓰러뜨렸습니다" : win ? (loop.past ? "과거의 나를 넘어섰습니다" : "이제 자리를 바꿉니다") : reason}</h2>
  <p>${(loop.t / FPS).toFixed(2)}초　·　내 체력 ${loop.hp}　·　상대 체력 ${loop.enemyHP}　·　패링 ${loop.parries}회　·　완벽 회피 ${loop.dodges}회</p>
  <section class="report"><header>MEMORY　/　행동 분석　　<span>${loop.sync === undefined ? "" : `SYNC ${loop.sync}%　 ·　 따라 함 ${loop.copies}　 ·　 `}간파당함 ${loop.reads}　 ·　 예측 격파 ${loop.breaks}　 ·　 정밀 패링 ${loop.perfects}</span></header>
@@ -1433,6 +1449,8 @@ window.addEventListener("keydown", (e) => {
       if (e.code === "Home") seek(0);
       if (e.code === "End") seek(loop.t - 1);
     }
+  } else if (mode === "verdict") {
+    if (e.code === "Enter") acc = VERDICT;
   } else if (e.code === "Escape") pause();
   else if (mode === "result") {
     if (e.code === "Enter") {
@@ -1467,7 +1485,7 @@ window.addEventListener("blur", () => {
   if (mode === "fight") pause();
 });
 function advance(dt: number, draw = true) {
-  if ((mode === "fight" || mode === "rewind") && draw && freeze > 0) {
+  if (mode === "fight" && draw && freeze > 0) {
     const heldTime = Math.min(dt, freeze);
     freeze -= heldTime;
     dt -= heldTime;
@@ -1501,18 +1519,20 @@ function advance(dt: number, draw = true) {
               ],
               550,
             );
-            freeze = 0.26;
           }
-          panel("rewind");
-          sound(1200, 1.4, 65, 0.09);
-          fx.update(10);
-          labels.querySelectorAll(".pop").forEach((el) => el.remove());
-        } else {
-          defeats[loop.round]++;
-          result();
-        }
+        } else defeats[loop.round]++;
+        verdict();
         return;
       }
+    }
+  } else if (mode === "verdict") {
+    if (acc >= VERDICT) {
+      if (loop.won) {
+        panel("rewind");
+        sound(1200, 1.4, 65, 0.09);
+        fx.update(10);
+      } else result();
+      return;
     }
   } else if (mode === "rewind") {
     frame -= Math.floor(acc) * Math.max(1, Math.ceil(loop.t / 70));

@@ -1234,3 +1234,65 @@ select:focus-visible,
 .wake.safe i {
   background: #fff;
 }
+#overlay.verdict {
+  background: none;
+  backdrop-filter: none;
+}
+.verdictBanner {
+  width: 100%;
+  padding: 1.6cqw 0 1.9cqw;
+  display: grid;
+  justify-items: center;
+  background: linear-gradient(90deg, transparent, #050b18ee 22%, #050b18ee 78%, transparent);
+  border-block: 0.22cqw solid;
+  border-image: linear-gradient(90deg, transparent, currentColor 30%, currentColor 70%, transparent) 1;
+  animation: verdict 0.28s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.verdictBanner b {
+  font-size: 9cqw;
+  line-height: 1.1;
+  letter-spacing: 0.18em;
+  margin-right: -0.18em;
+  text-shadow: 0 0 2.4cqw currentColor;
+}
+.verdictBanner span {
+  font: 900 2cqw Arial;
+  letter-spacing: 0.5em;
+  margin-right: -0.5em;
+}
+.verdictBanner small {
+  margin-top: 0.8cqw;
+  font-size: 1.5cqw;
+  color: #f2f6ff;
+}
+.win {
+  color: #ffd45e;
+}
+.lose {
+  color: #ff5f58;
+}
+@keyframes verdict {
+  from {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+.verdict .skills {
+  display: none;
+}
+.outcome {
+  font-size: 4.4cqw;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.2em;
+  margin-right: -0.2em;
+  text-shadow: 0 0 1.4cqw currentColor;
+}
+.outcome.lose + .caption {
+  color: #ff8d86;
+}
+@media (prefers-reduced-motion: reduce) {
+  .verdictBanner {
+    animation: none;
+  }
+}
