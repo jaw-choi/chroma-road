@@ -158,7 +158,7 @@ for (const hero of [0, 1]) {
   let escaped = false,
     peak = 0;
   for (let t = 0; t < 240 && !escaped; t++) {
-    if (t % 6 === 0) shoot();
+    if (t >= 24 && t % 6 === 0) shoot(); // let the launch reach its peak first
     const m = d.step(idle);
     peak = Math.max(peak, m.units[0].y);
     escaped = m.events.some((e) => e.type === "escape");
@@ -185,7 +185,21 @@ for (let i = 0; i < 80; i++)
   whiff.step({ ...idle, hit: [0, 5, 12].includes(i) });
 assert.equal(whiff.enemyHP, whiff.maxEnemy);
 assert.equal(whiff.fighters[0].f.down, 0);
-assert.ok(guard.history.some((m) => m.units[0].stun >= 39));
+// A parry recoils a close blow only; a distant caster keeps standing.
+assert.ok(close.history.some((m) => m.units[0].stun >= 39));
+assert.ok(guard.history.every((m, i) => i > 119 + 8 || !m.units[0].stun));
+for (const [kind, x] of [["bolt", 5], ["pillar", 5], ["meteor", 5], ["melee", 1.5]]) {
+  const d = new Duel(kind === "melee" ? 0 : 1, 0);
+  const [foe, me] = d.fighters;
+  me.f.x = 0;
+  foe.f.x = x;
+  foe.f.parry = true;
+  if (kind === "pillar" || kind === "meteor") me.f.aim = { x, z: 0 };
+  const shot = kind === "bolt" ? { owner: 1, x, y: 1, z: 0, dir: 1, life: 9, reflected: false, finisher: false } : undefined;
+  d.contact(1, 20, 1, shot);
+  assert.equal(me.stun > 0 || me.vx !== 0, kind === "melee", kind + " parry recoil");
+  if (shot) assert.ok(shot.reflected && shot.owner === 0, "bolt still comes back");
+}
 console.log(
   "PASS three independent taps, finisher launches, juggle damage, hidden wake-up gauge escape and parry recoil",
 );

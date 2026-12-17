@@ -54,7 +54,8 @@ export const JUGGLE = {
   popPush: 0.025,
   gravity: 16,
   lie: 36, // ticks lying after landing, still hittable
-  gauge: 125, // hidden wake-up gauge: damage in one combo before a forced escape
+  gauge: 125, // hidden wake-up gauge: damage in one combo before a forced escape...
+  gaugeShare: 0.36, // ...or this share of the target's max health, whichever is lower
   escapeInv: 40,
   riseInv: 16,
   freeReset: 40,
@@ -934,7 +935,8 @@ export class Duel {
       def.parryCD = 32;
       if (!owner) this.parries++;
       this.event("parry", f.x, shot ? 1 : 0, 1 - owner);
-      if (!source.down && !source.juggled)
+      // Only a blow struck up close recoils: bolts, pillars and meteors leave a distant caster standing.
+      if (!shot && !source.f.aim && !source.down && !source.juggled)
         this.push(
           source,
           Math.sign(source.f.x - f.x) || -dir,
@@ -1009,7 +1011,8 @@ export class Duel {
     if (heavy) this.event("heavy", f.x, n, owner);
     // Hidden wake-up gauge: enough damage in one combo forces an escape.
     def.gauge += n;
-    if (def.gauge >= JUGGLE.gauge && !def.escape) {
+    const limit = Math.min(JUGGLE.gauge, JUGGLE.gaugeShare * (owner ? this.maxEnemy : this.maxHp));
+    if (def.gauge >= limit && !def.escape) {
       def.gauge = 0;
       def.escape = true;
       if (!def.juggled && def.down <= 0) {
