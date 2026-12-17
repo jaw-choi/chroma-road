@@ -123,7 +123,7 @@ for (const o of rows) {
       } else if (p.type === "tool_result") {
         const r = typeof p.content === "string" ? p.content : (p.content ?? []).map((c) => c.text ?? "").join("");
         const m = /Your questions have been answered: ([\s\S]*?)\. You can now continue/.exec(r);
-        if (m) {
+        if (m && m[1].startsWith('"')) {
           flushTools();
           stats.prompts++;
           out.push(`### 🧑 선택지 답변 (${time})\n\n${mask(m[1]).split('", "').map((l) => `> - ${l.replace(/^"|"$/g, "")}`).join("\n")}\n`);
@@ -162,6 +162,8 @@ const toolTable = Object.entries(stats.tools).sort((a, b) => b[1] - a[1]).map(([
 const head = `# AI 과정 기록 — ECHO DUEL (초기 기획: 크로마 로드)
 
 넷마블네오 2026 인턴십 AI 활용 테스트. 작업 시작부터 끝까지 AI와 나눈 대화를 시간순으로 정리했습니다.
+
+${readFileSync("docs/AI_기록_요약.md", "utf8")}
 
 ## 사용한 AI 도구
 
